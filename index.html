@@ -208,8 +208,15 @@ const gtts=(t,slow)=>'https://translate.google.com/translate_tts?ie=UTF-8&client
 let CUR=null;
 function playUrl(url){return new Promise(res=>{try{if(CUR){CUR.pause()}const a=new Audio();CUR=a;let done=false;const fin=ok=>{if(!done){done=true;clearTimeout(tm);res(ok)}};
  const tm=setTimeout(()=>fin(false),5000);a.addEventListener('playing',()=>fin(true));a.addEventListener('error',()=>fin(false));a.src=url;const p=a.play();if(p)p.catch(()=>fin(false))}catch(e){res(false)}})}
-async function playChain(urls,text,rate){for(const u of urls){if(await playUrl(u)){SOUND.last='녹음/온라인 음성';return}}SOUND.last=synth(text,rate)?'기기 음성':'재생 실패'}
+async function playChain(urls,text,rate){for(const u of urls){if(await playUrl(u)){SOUND.last='녹음/온라인 음성';return}}SOUND.last=synth(text,rate)?'기기 음성':'재생 실패';if(SOUND.last==='재생 실패')noSound()}
 const SOUND={last:''};
+const INAPP=!('speechSynthesis' in window)||/; wv\)|KAKAOTALK|NAVER|Instagram|FBAN|FBAV|Line\//i.test(navigator.userAgent);
+const ANDROID=/Android/i.test(navigator.userAgent);
+function openOutHtml(){const u=location.href.split('#')[0];return ANDROID?`<a class="pri" style="display:inline-flex;align-items:center;min-height:44px;padding:10px 18px;border-radius:14px;text-decoration:none" href="intent://${esc(u.replace(/^https?:\/\//,''))}#Intent;scheme=https;package=com.android.chrome;end">Chrome에서 열기</a>`:''}
+function noSound(){const id='nsb';if(document.getElementById(id))return;const d=document.createElement('div');d.id=id;d.setAttribute('role','alert');
+ d.style.cssText='position:fixed;left:12px;right:12px;bottom:12px;z-index:50;background:var(--ink);color:var(--bg);border-radius:16px;padding:14px 16px;display:grid;gap:10px;box-shadow:0 8px 24px rgb(0 0 0/.25)';
+ d.innerHTML=`<div>이 화면은 앱 안의 브라우저라서 소리가 나지 않아요. ${ANDROID?'Chrome':'Safari'}에서 열어 주세요.${ANDROID?'':' (오른쪽 아래나 위의 메뉴에서 "Safari로 열기")'}</div><div class="actions" style="justify-content:flex-start">${openOutHtml()}<button id="nsbx" style="background:transparent;color:inherit;border:2px solid currentColor">닫기</button></div>`;
+ document.body.appendChild(d);d.querySelector('#nsbx').onclick=()=>d.remove()}
 const AUD={};
 function prepAudio(w){if(w.id in AUD||w.w.includes(' '))return;AUD[w.id]=null;
  fetch('https://api.dictionaryapi.dev/api/v2/entries/en/'+encodeURIComponent(w.w.toLowerCase())).then(r=>r.ok?r.json():[]).then(j=>{
@@ -257,12 +264,13 @@ function fieldSvg(){
  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="단어 ${N}개 정원 지도">${g}</svg>`;
 }
 function counts(){const c=[0,0,0,0];WORDS.forEach(w=>c[stage(w.id)]++);return c}
+function inappNote(){return INAPP?`<section class="band" style="padding-bottom:0"><div class="fb no" style="display:grid;gap:10px">앱 안의 브라우저로 열려 있어 발음 소리가 나지 않을 수 있어요. ${ANDROID?'Chrome':'Safari'}에서 열면 소리가 납니다.${openOutHtml()?'<div>'+openOutHtml()+'</div>':''}</div></section>`:''}
 function viewHome(){
  const p=plan(),c=counts(),wk=recent(7),st=S.streak.last===today()||S.streak.last===addDays(today(),-1)?S.streak.n:0;
  const todayDone=p.due.length===0&&p.left===0&&S.days[today()];
  const next=[...Array(7)].map((_,i)=>{const d=addDays(today(),i);const n=Object.values(S.cards).filter(x=>i===0?x.due<=d:x.due===d).length;return{d,n}});
  const mx=Math.max(1,...next.map(x=>x.n));
- $('#app').innerHTML=`
+ $('#app').innerHTML=inappNote()+`
  <section class="band hero">
   <div>
    <h1>${todayDone?'오늘 정원 가꾸기 끝!':'오늘도 정원에 물 주러 가자'}</h1>
@@ -345,9 +353,9 @@ async function viewParent(){
  $('#daily').onchange=e=>{S.set.daily=e.target.value;save();viewParent()};
  const mb=$('#more');if(mb)mb.onclick=()=>morePack(mb);
  const tm=t=>$('#tmsg').textContent=t;
- $('#t1').onclick=async()=>{tm('사전 녹음 찾는 중…');try{const r=await fetch('https://api.dictionaryapi.dev/api/v2/entries/en/hello');const j=await r.json();const a=j.flatMap(e=>e.phonetics||[]).find(p=>p.audio);tm(a&&await playUrl(a.audio)?'사전 녹음 재생됨':'사전 녹음 재생 실패')}catch(e){tm('사전 서버 접속 실패')}};
+ $('#t1').onclick=async()=>tm(await playUrl('https://api.dictionaryapi.dev/media/pronunciations/en/hello-us.mp3')?'사전 녹음 재생됨':'사전 녹음 재생 실패');
  $('#t2').onclick=async()=>tm(await playUrl(gtts('Hello! Let us learn new words.'))?'온라인 음성 재생됨':'온라인 음성 재생 실패');
- $('#t3').onclick=()=>{loadVoices();const v=enVoice();tm(synth('Hello. Let us learn new words.',.9)?'기기 음성 요청함 ('+(v?v.name:'영어 음성 없음')+')':'이 브라우저는 기기 음성을 지원하지 않음')};
+ $('#t3').onclick=()=>{loadVoices();const v=enVoice();const ok=synth('Hello. Let us learn new words.',.9);tm(ok?'기기 음성 요청함 ('+(v?v.name:'영어 음성 없음')+')':'이 브라우저는 기기 음성을 지원하지 않음');if(!ok)noSound()};
  $('#nmS').onclick=()=>{S.name=$('#nm').value.trim().slice(0,10);save();brand();$('#nmS').textContent='저장됨'};
  $('#bk').onclick=async()=>{const code=await backupCode();try{await navigator.clipboard.writeText(code);$('#bkMsg').textContent='복사했어요 ('+Math.round(code.length/1024)+'KB). 메모 앱에 붙여넣어 보관하세요.'}catch(e){$('#imp').value=code;$('#imp').select();$('#bkMsg').textContent='자동 복사가 막혀 아래 칸에 넣었어요. 직접 복사하세요.'}};
  let armed=false;$('#impB').onclick=()=>{const v=$('#imp').value.trim();if(!v)return;let d;try{d=JSON.parse(decodeURIComponent(escape(atob(v))))}catch(e){$('#impMsg').textContent='코드가 올바르지 않아요.';return}
