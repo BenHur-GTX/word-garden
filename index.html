@@ -203,14 +203,20 @@ function speakEn(text,rate){
  if(tts){tts.speak(text,{language:'en',rate}).catch(()=>synth(text,rate));return}
  synth(text,rate);
 }
-function synth(text,rate){try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(text);u.lang='en-US';const v=enVoice();if(v)u.voice=v;u.rate=rate;setTimeout(()=>speechSynthesis.speak(u),50)}catch(e){}}
+function synth(text,rate){try{if(!('speechSynthesis' in window))return false;if(speechSynthesis.speaking||speechSynthesis.pending)speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(text);u.lang='en-US';const v=enVoice();if(v)u.voice=v;u.rate=rate;speechSynthesis.resume();speechSynthesis.speak(u);return true}catch(e){return false}}
+const gtts=(t,slow)=>'https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=en&ttsspeed='+(slow?'0.6':'0.9')+'&q='+encodeURIComponent(t.slice(0,190));
+let CUR=null;
+function playUrl(url){return new Promise(res=>{try{if(CUR){CUR.pause()}const a=new Audio();CUR=a;let done=false;const fin=ok=>{if(!done){done=true;clearTimeout(tm);res(ok)}};
+ const tm=setTimeout(()=>fin(false),5000);a.addEventListener('playing',()=>fin(true));a.addEventListener('error',()=>fin(false));a.src=url;const p=a.play();if(p)p.catch(()=>fin(false))}catch(e){res(false)}})}
+async function playChain(urls,text,rate){for(const u of urls){if(await playUrl(u)){SOUND.last='녹음/온라인 음성';return}}SOUND.last=synth(text,rate)?'기기 음성':'재생 실패'}
+const SOUND={last:''};
 const AUD={};
 function prepAudio(w){if(w.id in AUD||w.w.includes(' '))return;AUD[w.id]=null;
  fetch('https://api.dictionaryapi.dev/api/v2/entries/en/'+encodeURIComponent(w.w.toLowerCase())).then(r=>r.ok?r.json():[]).then(j=>{
   const ph=(Array.isArray(j)?j:[]).flatMap(e=>e.phonetics||[]).filter(p=>typeof p.audio==='string'&&p.audio.startsWith('https://'));
-  const a=ph.find(p=>/-us\.mp3$/.test(p.audio))||ph.find(p=>/-(uk|au|ca)\.mp3$/.test(p.audio))||ph[0];if(a){AUD[w.id]=new Audio(a.audio);AUD[w.id].preload='auto'}}).catch(()=>{})}
-function sayWord(w){const a=AUD[w.id];if(a){try{a.currentTime=0;const p=a.play();if(p)p.catch(()=>speakEn(w.w,.8));return}catch(e){}}speakEn(w.w,.8)}
-function sayEx(w){speakEn(w.e,.85)}
+  const a=ph.find(p=>/-us\.mp3$/.test(p.audio))||ph.find(p=>/-(uk|au|ca)\.mp3$/.test(p.audio))||ph[0];if(a)AUD[w.id]=a.audio}).catch(()=>{})}
+function sayWord(w){if(tts){speakEn(w.w,.8);return}playChain([AUD[w.id],gtts(w.w)].filter(Boolean),w.w,.8)}
+function sayEx(w){if(tts){speakEn(w.e,.85);return}playChain([gtts(w.e)],w.e,.85)}
 function bindSpeak(w,root=document){const a=root.querySelector('#sp'),b=root.querySelector('#spx');if(a)a.onclick=()=>sayWord(w);if(b)b.onclick=()=>sayEx(w);prepAudio(w)}
 function exBox(w,cls=''){return `<div class="ex ${cls}" style="display:flex;gap:10px;align-items:flex-start"><span style="flex:1">${markEx(w)}</span><button class="speak" id="spx" aria-label="예문 듣기" title="예문 듣기" style="margin:0;flex:none;background:var(--bg)">${SPK}</button></div>`}
 const SPK='<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M4 9v6h4l5 4V5L8 9H4zm12.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4zM14 3.2v2.1a7 7 0 0 1 0 13.4v2.1a9 9 0 0 0 0-17.6z"/></svg>';
@@ -324,6 +330,10 @@ async function viewParent(){
  <h2>더 어려운 단어 추가</h2>
  <p class="small">남은 새 단어 ${WORDS.filter(w=>!S.cards[w.id]).length}개. 지금까지 익힌 단어를 바탕으로 한 단계 위 단어 15개를 클로드가 만들어 추가합니다.</p>
  <div><button class="ghost" id="more" ${sample?'':'disabled'}>단어 15개 만들기</button> <span id="moreMsg" class="small muted">${sample?'':'이 버전에서는 아직 쓸 수 없어요.'}</span></div>
+ <h2>소리 테스트</h2>
+ <p class="small" style="margin:0">소리가 안 나면 아래 버튼을 하나씩 눌러 보세요. 기기 미디어 볼륨과 무음 모드도 확인해 주세요.</p>
+ <div class="actions" style="justify-content:flex-start"><button class="ghost" id="t1">사전 녹음</button><button class="ghost" id="t2">온라인 음성</button><button class="ghost" id="t3">기기 음성</button></div>
+ <p class="small muted" id="tmsg" style="margin:0">기기 영어 음성: ${(()=>{const v=enVoice();return v?esc(v.name)+' ('+VOICES.filter(x=>/^en/i.test(x.lang)).length+'개 중)':'없음'})()}</p>
  <h2>이름</h2><div class="tools" style="margin:0"><input id="nm" maxlength="10" placeholder="예: 민지" value="${esc(S.name||'')}" aria-label="학습자 이름"><button class="ghost" id="nmS">저장</button></div>
  <p class="small muted" style="margin:0">이름은 이 기기에만 저장되고 화면 제목에만 쓰입니다.</p>
  <h2>기록 백업과 옮기기</h2>
@@ -334,6 +344,10 @@ async function viewParent(){
  <h2>만든 문장</h2><div class="list" id="sents"><p class="muted small">불러오는 중…</p></div></section>`;
  $('#daily').onchange=e=>{S.set.daily=e.target.value;save();viewParent()};
  const mb=$('#more');if(mb)mb.onclick=()=>morePack(mb);
+ const tm=t=>$('#tmsg').textContent=t;
+ $('#t1').onclick=async()=>{tm('사전 녹음 찾는 중…');try{const r=await fetch('https://api.dictionaryapi.dev/api/v2/entries/en/hello');const j=await r.json();const a=j.flatMap(e=>e.phonetics||[]).find(p=>p.audio);tm(a&&await playUrl(a.audio)?'사전 녹음 재생됨':'사전 녹음 재생 실패')}catch(e){tm('사전 서버 접속 실패')}};
+ $('#t2').onclick=async()=>tm(await playUrl(gtts('Hello! Let us learn new words.'))?'온라인 음성 재생됨':'온라인 음성 재생 실패');
+ $('#t3').onclick=()=>{loadVoices();const v=enVoice();tm(synth('Hello. Let us learn new words.',.9)?'기기 음성 요청함 ('+(v?v.name:'영어 음성 없음')+')':'이 브라우저는 기기 음성을 지원하지 않음')};
  $('#nmS').onclick=()=>{S.name=$('#nm').value.trim().slice(0,10);save();brand();$('#nmS').textContent='저장됨'};
  $('#bk').onclick=async()=>{const code=await backupCode();try{await navigator.clipboard.writeText(code);$('#bkMsg').textContent='복사했어요 ('+Math.round(code.length/1024)+'KB). 메모 앱에 붙여넣어 보관하세요.'}catch(e){$('#imp').value=code;$('#imp').select();$('#bkMsg').textContent='자동 복사가 막혀 아래 칸에 넣었어요. 직접 복사하세요.'}};
  let armed=false;$('#impB').onclick=()=>{const v=$('#imp').value.trim();if(!v)return;let d;try{d=JSON.parse(decodeURIComponent(escape(atob(v))))}catch(e){$('#impMsg').textContent='코드가 올바르지 않아요.';return}
