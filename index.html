@@ -324,7 +324,22 @@ function wordRe(w){
  const stem=base.length>4?base.replace(/(e|y)$/,''):base;
  return new RegExp('\\b'+stem+'\\w*','i');
 }
+const PIN0='1c170eddebf0575c6653f5b5b856fc28b147cc4a2164507c4c8bc46982dc0722';
+async function pinHash(p){const d=new TextEncoder().encode('word-garden:'+p);const h=await crypto.subtle.digest('SHA-256',d);return [...new Uint8Array(h)].map(x=>x.toString(16).padStart(2,'0')).join('')}
+let unlockUntil=0;
+function viewLock(){
+ $('#app').innerHTML=`<section class="band sec" style="justify-items:center;text-align:center"><h1>부모님 확인</h1><p class="muted" style="margin:0">비밀번호 4자리를 입력하세요.</p>
+ <form id="pf" style="display:grid;gap:12px;width:min(260px,100%)"><input id="pin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" aria-label="비밀번호" style="text-align:center;font-size:28px;letter-spacing:12px">
+ <button class="pri big">들어가기</button><p id="pmsg" class="small" style="margin:0;color:var(--bad)" aria-live="polite"></p></form></section>`;
+ const pin=$('#pin');pin.focus();
+ const go=async e=>{if(e)e.preventDefault();const v=pin.value.trim();if(v.length<4)return;
+  let ok=false;try{ok=(await pinHash(v))===(S.pin||PIN0)}catch(_){ok=false}
+  if(ok){unlockUntil=Date.now()+10*60*1000;viewParent()}else{$('#pmsg').textContent='비밀번호가 달라요.';pin.value='';pin.focus()}};
+ $('#pf').onsubmit=go;pin.oninput=()=>{pin.value=pin.value.replace(/\D/g,'');if(pin.value.length===4)go()};
+}
 async function viewParent(){
+ if(Date.now()>unlockUntil)return viewLock();
+ unlockUntil=Date.now()+10*60*1000;
  const p=plan(),c=counts(),wk=recent(7),lv=[...new Set(WORDS.map(w=>w.l))];
  $('#app').innerHTML=`<section class="band sec"><h1>부모님 보기</h1>
  <p class="muted">저장 위치: ${mode==='db'?'클로드 아티팩트 저장소 (기기와 상관없이 이어짐)':'이 기기 브라우저 (아래 백업 코드로 옮길 수 있음)'}</p>
@@ -344,6 +359,9 @@ async function viewParent(){
  <p class="small muted" id="tmsg" style="margin:0">기기 영어 음성: ${(()=>{const v=enVoice();return v?esc(v.name)+' ('+VOICES.filter(x=>/^en/i.test(x.lang)).length+'개 중)':'없음'})()}</p>
  <h2>이름</h2><div class="tools" style="margin:0"><input id="nm" maxlength="10" placeholder="예: 민지" value="${esc(S.name||'')}" aria-label="학습자 이름"><button class="ghost" id="nmS">저장</button></div>
  <p class="small muted" style="margin:0">이름은 이 기기에만 저장되고 화면 제목에만 쓰입니다.</p>
+ <h2>비밀번호 바꾸기</h2>
+ <div class="tools" style="margin:0"><input id="np" type="password" inputmode="numeric" maxlength="4" placeholder="새 비밀번호 4자리" aria-label="새 비밀번호"><button class="ghost" id="npS">바꾸기</button></div>
+ <p class="small muted" id="npM" style="margin:0">이 기기에만 적용됩니다. 아이가 화면을 함부로 바꾸지 못하게 하는 잠금이고, 보안 장치는 아닙니다.</p>
  <h2>기록 백업과 옮기기</h2>
  <p class="small" style="margin:0">${mode==='db'?'기록이 앱 저장소에 있어 기기를 바꿔도 이어집니다. 백업은 선택입니다.':'기록은 이 기기 브라우저에만 저장됩니다. 브라우저 데이터를 지우면 사라지니 가끔 백업 코드를 복사해 메모 앱 등에 보관하세요. 다른 기기에서는 아래 칸에 붙여넣고 불러오면 이어집니다.'}</p>
  <div class="actions" style="justify-content:flex-start"><button class="ghost" id="bk">백업 코드 복사</button><span id="bkMsg" class="small muted" style="align-self:center"></span></div>
@@ -353,6 +371,7 @@ async function viewParent(){
  $('#daily').onchange=e=>{S.set.daily=e.target.value;save();viewParent()};
  const mb=$('#more');if(mb)mb.onclick=()=>morePack(mb);
  const tm=t=>$('#tmsg').textContent=t;
+ $('#npS').onclick=async()=>{const v=$('#np').value.trim();if(!/^\d{4}$/.test(v)){$('#npM').textContent='숫자 4자리로 입력해 주세요.';return}S.pin=await pinHash(v);save();$('#np').value='';$('#npM').textContent='비밀번호를 바꿨어요.'};
  $('#t1').onclick=async()=>tm(await playUrl('https://api.dictionaryapi.dev/media/pronunciations/en/hello-us.mp3')?'사전 녹음 재생됨':'사전 녹음 재생 실패');
  $('#t2').onclick=async()=>tm(await playUrl(gtts('Hello! Let us learn new words.'))?'온라인 음성 재생됨':'온라인 음성 재생 실패');
  $('#t3').onclick=()=>{loadVoices();const v=enVoice();const ok=synth('Hello. Let us learn new words.',.9);tm(ok?'기기 음성 요청함 ('+(v?v.name:'영어 음성 없음')+')':'이 브라우저는 기기 음성을 지원하지 않음');if(!ok)noSound()};
