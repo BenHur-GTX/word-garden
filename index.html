@@ -194,11 +194,25 @@ function fillPics(root=document){root.querySelectorAll('[data-pic]').forEach(asy
 async function prefetch(ids){const q=ids.filter(id=>!PIC[id]);const run=async()=>{while(q.length){await getPic(q.shift())}};await Promise.all([run(),run()])}
 
 /* ---------- voice ---------- */
-function say(text){
- if(tts){tts.speak(text,{language:'en',rate:.9}).catch(()=>fallbackSay(text));return}
- fallbackSay(text);
+let VOICES=[];const loadVoices=()=>{try{VOICES=speechSynthesis.getVoices()}catch(e){}};
+loadVoices();try{speechSynthesis.addEventListener('voiceschanged',loadVoices)}catch(e){}
+function enVoice(){const us=VOICES.filter(v=>/^en[-_]US/i.test(v.lang)),all=us.length?us:VOICES.filter(v=>/^en/i.test(v.lang));
+ for(const r of [/google us english/i,/samantha/i,/natural/i,/aria|jenny|ava|allison/i,/enhanced|premium/i]){const v=all.find(v=>r.test(v.name));if(v)return v}
+ return all.find(v=>v.localService)||all[0]||null}
+function speakEn(text,rate){
+ if(tts){tts.speak(text,{language:'en',rate}).catch(()=>synth(text,rate));return}
+ synth(text,rate);
 }
-function fallbackSay(text){try{const u=new SpeechSynthesisUtterance(text);u.lang='en-US';u.rate=.9;speechSynthesis.cancel();speechSynthesis.speak(u)}catch(e){}}
+function synth(text,rate){try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(text);u.lang='en-US';const v=enVoice();if(v)u.voice=v;u.rate=rate;setTimeout(()=>speechSynthesis.speak(u),50)}catch(e){}}
+const AUD={};
+function prepAudio(w){if(w.id in AUD||w.w.includes(' '))return;AUD[w.id]=null;
+ fetch('https://api.dictionaryapi.dev/api/v2/entries/en/'+encodeURIComponent(w.w.toLowerCase())).then(r=>r.ok?r.json():[]).then(j=>{
+  const ph=(Array.isArray(j)?j:[]).flatMap(e=>e.phonetics||[]).filter(p=>typeof p.audio==='string'&&p.audio.startsWith('https://'));
+  const a=ph.find(p=>/-us\.mp3$/.test(p.audio))||ph.find(p=>/-(uk|au|ca)\.mp3$/.test(p.audio))||ph[0];if(a){AUD[w.id]=new Audio(a.audio);AUD[w.id].preload='auto'}}).catch(()=>{})}
+function sayWord(w){const a=AUD[w.id];if(a){try{a.currentTime=0;const p=a.play();if(p)p.catch(()=>speakEn(w.w,.8));return}catch(e){}}speakEn(w.w,.8)}
+function sayEx(w){speakEn(w.e,.85)}
+function bindSpeak(w,root=document){const a=root.querySelector('#sp'),b=root.querySelector('#spx');if(a)a.onclick=()=>sayWord(w);if(b)b.onclick=()=>sayEx(w);prepAudio(w)}
+function exBox(w,cls=''){return `<div class="ex ${cls}" style="display:flex;gap:10px;align-items:flex-start"><span style="flex:1">${markEx(w)}</span><button class="speak" id="spx" aria-label="예문 듣기" title="예문 듣기" style="margin:0;flex:none;background:var(--bg)">${SPK}</button></div>`}
 const SPK='<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M4 9v6h4l5 4V5L8 9H4zm12.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4zM14 3.2v2.1a7 7 0 0 1 0 13.4v2.1a9 9 0 0 0 0-17.6z"/></svg>';
 
 /* ---------- scheduling ---------- */
@@ -279,11 +293,11 @@ function viewGarden(){
 async function openWord(id){
  const w=BY[id],c=S.cards[id],dl=$('#dlg');
  dl.innerHTML=`<div class="card" style="border:0">${picHtml(id)}<div class="word">${esc(w.w)}</div><div class="pos">${esc(w.p)} · ${STAGE[stage(id)]}${c?` · 맞힘 ${c.r} / 틀림 ${c.x}`:''}</div>
- <button class="speak" id="sp" aria-label="발음 듣기">${SPK}</button><div class="def">${esc(w.d)}</div><div class="ex">${markEx(w)}</div>
+ <button class="speak" id="sp" aria-label="단어 발음 듣기">${SPK}</button><div class="def">${esc(w.d)}</div>${exBox(w)}
  <div id="mine" class="list"></div>
  <div class="actions">${sample?'<button class="ghost" id="redraw">그림 다시 그리기</button>':''}<button class="pri" id="cl">닫기</button></div></div>`;
  dl.showModal();fillPics(dl);
- $('#sp').onclick=()=>say(w.w+'. '+w.e);$('#cl').onclick=()=>dl.close();
+ bindSpeak(w,dl);$('#cl').onclick=()=>dl.close();
  const rd=$('#redraw');if(rd)rd.onclick=async()=>{rd.disabled=true;rd.textContent='그리는 중…';delete PIC[id];await getPic(id,true);const el=dl.querySelector('[data-pic]');el.classList.add('loading');fillPics(dl);rd.textContent='그림 다시 그리기';rd.disabled=false};
  const all=await loadSentences();const mine=all.find(x=>x.id===id);
  if(mine&&dl.open)$('#mine').innerHTML='<h3>내가 만든 문장</h3>'+mine.list.map(s=>`<div class="item"><div class="en" style="font-weight:600">${esc(s.t)}</div><div class="small muted">${'★'.repeat(s.st||0)} ${esc(s.c||'')}</div></div>`).join('');
@@ -366,9 +380,9 @@ function step(){if(qi>=Q.length)return finish();const it=Q[qi];if(it.k==='learn'
 function nextStep(){qi++;step()}
 function learn(it){const w=BY[it.id];
  shell(`<div class="card"><span class="tag" style="justify-self:center">새 단어 · 레벨 ${w.l}</span>${picHtml(it.id)}<div class="word">${esc(w.w)}</div><div class="pos">${esc(w.p)}</div>
- <button class="speak" id="sp" aria-label="발음 듣기">${SPK}</button><div class="def">${esc(w.d)}</div><div class="ex">${markEx(w)}</div>
+ <button class="speak" id="sp" aria-label="단어 발음 듣기">${SPK}</button><div class="def">${esc(w.d)}</div>${exBox(w)}
  <div class="actions"><button class="pri big" id="nx">알겠어!</button></div></div>`);
- $('#sp').onclick=()=>say(w.w+'. '+w.e);$('#nx').onclick=nextStep;$('#nx').focus();
+ bindSpeak(w);$('#nx').onclick=nextStep;$('#nx').focus();
 }
 function sentence(it){const w=BY[it.id];
  shell(`<div class="card"><h2>${esc(w.w)} 로 나만의 문장 만들기</h2><p class="muted small" style="margin:0">예문을 따라 쓰지 말고 내 이야기로 만들어 봐. 짧아도 좋아.</p>
@@ -399,7 +413,7 @@ function distract(id){const w=BY[id];const pool=WORDS.filter(x=>x.id!==id&&!w.w.
  const same=shuffle(pool.filter(x=>x.p===w.p&&Math.abs(x.l-w.l)<=1)),rest=shuffle(pool.filter(x=>!same.includes(x)));
  return shuffle([w,...same.concat(rest).slice(0,3)])}
 function lev(a,b){const d=[...Array(b.length+1).keys()];for(let i=1;i<=a.length;i++){let p=d[0];d[0]=i;for(let j=1;j<=b.length;j++){const t=d[j];d[j]=Math.min(d[j]+1,d[j-1]+1,p+(a[i-1]===b[j-1]?0:1));p=t}}return d[b.length]}
-function quiz(it){const w=BY[it.id];let body='';
+function quiz(it){const w=BY[it.id];let body='';prepAudio(w);
  const blankEx=()=>esc(w.e).replace(wordRe(w),'<b>_____</b>');
  if(it.q==='def')body=`<span class="tag" style="justify-self:center">뜻을 보고 단어 고르기</span>${picHtml(it.id)}<div class="def">${esc(w.d)}</div><div class="opts">${distract(it.id).map(o=>`<button data-a="${esc(o.id)}" class="en">${esc(o.w)}</button>`).join('')}</div>`;
  else if(it.q==='blank')body=`<span class="tag" style="justify-self:center">빈칸에 들어갈 단어</span><div class="ex">${blankEx()}</div><div class="opts">${distract(it.id).map(o=>`<button data-a="${esc(o.id)}" class="en">${esc(o.w)}</button>`).join('')}</div>`;
@@ -412,9 +426,9 @@ function quiz(it){const w=BY[it.id];let body='';
   if(firstTry){sess.first[it.id+it.k+(it.second?2:1)]=ok;sess.tot++;if(ok)sess.ok++;
    if(!it.isNew)grade(it.id,ok,false);else if(it.second)grade(it.id,ok&&sess.first[it.id+'quiz1']!==false,true);else if(ok)S.xp+=10}
   if(!ok){Q.splice(Math.min(qi+4,Q.length),0,{...it})}
-  $('#fbx').innerHTML=ok?`<div class="fb ok">맞았어! +10 ${note?esc(note):''}</div>`:`<div class="fb no">정답은 <span class="en">${esc(w.w)}</span>. 조금 뒤에 다시 나올 거야.</div><div class="ex small">${markEx(w)}</div>`;
-  $('#act').innerHTML=`<button class="ghost speak" id="sp" aria-label="발음 듣기" style="margin:0">${SPK}</button><button class="pri big" id="nx">다음</button>`;
-  $('#sp').onclick=()=>say(w.w+'. '+w.e);$('#nx').onclick=nextStep;$('#nx').focus();save();
+  $('#fbx').innerHTML=ok?`<div class="fb ok">맞았어! +10 ${note?esc(note):''}</div>`:`<div class="fb no">정답은 <span class="en">${esc(w.w)}</span>. 조금 뒤에 다시 나올 거야.</div>${exBox(w,'small')}`;
+  $('#act').innerHTML=`<button class="ghost speak" id="sp" aria-label="단어 발음 듣기" style="margin:0">${SPK}</button><button class="pri big" id="nx">다음</button>`;
+  bindSpeak(w);$('#nx').onclick=nextStep;$('#nx').focus();save();
  };
  if(it.q==='spell'){const f=$('#sf');$('#sv').focus();f.onsubmit=e=>{e.preventDefault();const v=$('#sv').value.trim().toLowerCase().replace(/’/g,"'"),a=w.w.toLowerCase();
    if(!v)return;const d=lev(v,a);f.querySelector('button').disabled=true;$('#sv').disabled=true;
