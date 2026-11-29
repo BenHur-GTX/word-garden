@@ -579,15 +579,14 @@ function learn(it,rev){const w=BY[it.id];
  <ol class="steps" id="steps" aria-label="오늘의 3단계"><li class="step" id="st1" aria-label="1단계 소리 듣기 아직 하지 않음"><span class="n">1</span>소리 듣기</li><li class="step" id="st2" aria-label="2단계 뜻 말하기 아직 하지 않음"><span class="n">2</span>뜻 말하기</li><li class="step" id="st3" aria-label="3단계 예문 듣기 아직 하지 않음"><span class="n">3</span>예문 듣기</li></ol>
  ${picHtml(it.id)}<div class="word">${esc(w.w)}</div><div class="pos">${esc(w.p)}</div>
  <button class="speak" id="sp" aria-label="단어 발음 듣기">${SPK}</button><div class="def">${esc(w.d)}</div>
- <div class="micbox"><button class="micbtn" id="mic">🎤 뜻 말해보기</button><p class="micmsg" id="micmsg" aria-live="polite">이 단어의 뜻을 한국어로 말해 보세요.</p><button class="ghost small" id="micManual" hidden>소리가 안 들려요 · 말했어요</button></div>
+ <div class="micbox" ${rev?'hidden':''}><button class="micbtn" id="mic">🎤 뜻 말해보기</button><p class="micmsg" id="micmsg" aria-live="polite">이 단어의 뜻을 한국어로 말해 보세요.</p><button class="ghost small" id="micManual" hidden>소리가 안 들려요 · 말했어요</button></div>
  ${exBox(w)}
  <div class="actions"><div class="lockhint" id="lockhint" aria-live="polite">0/3 완료 · 남은 단계를 하면 [알겠어!]가 열려요</div><button class="pri big" id="nx" disabled aria-describedby="lockhint">${rev?'문장 쓰기로 돌아가기':'알겠어!'}</button></div></div>`);
  bindSpeak(w);
  const sp=$('#sp');if(sp){const f=sp.onclick;sp.onclick=()=>{markStep('listen');f&&f()}}
  const sx=$('#spx');if(sx){const f=sx.onclick;sx.onclick=()=>{markStep('ex');f&&f()}}
  $('#mic').onclick=micStart;
- $('#micManual').onclick=()=>{const st=LSTEP;if(!st)return;micStop();const b=$('#micManual');if(b)b.hidden=true;markStep('say',true);micBtnIdle();micSay('말했어요로 확인했어요. 잘했어요!')};
- $('#nx').onclick=()=>{if($('#nx').disabled)return;if(rev){backToSentence();return}DONE[it.id]=true;nextStep()};
+ $('#micManual').onclick=()=>{const st=LSTEP;if(!st)return;micStop();const b=$('#micManual');if(b)b.hidden=true;markStep('say',true);micBtnIdle();micSay('말했어요로 확인했어요. 잘했어요!')}; $('#nx').onclick=()=>{if($('#nx').disabled)return;if(rev){backToSentence();return}DONE[it.id]=true;nextStep()};
  learnStepUI();if(sp)sp.focus();
  if(rev){const h=$('#lockhint');if(h)h.textContent='이미 다 익힌 단어야. 그림과 예문을 보고 쓰던 문장으로 돌아가자.'}
 }
@@ -662,11 +661,13 @@ function finish(quit,silent){
  else save();
  document.querySelector('nav').hidden=false;
  if(silent){sess=null;return}
- if(!sess||!sess.tot){sess=null;location.replace('#home');route();return}
- const p=Math.round(sess.ok/sess.tot*100),newDone=Object.values(S.cards).filter(c=>c.t===t).length;
+ if(!sess){location.replace('#home');route();return}
+ /* 퀴즈를 하나도 안 풀고 그만둔 경우에도 멈춘 곳이 있으면 어디까지 했는지 화면을 보여 준다 */
+ if(!sess.tot&&!pendingValid()){sess=null;location.replace('#home');route();return}
+ const p=sess.tot?Math.round(sess.ok/sess.tot*100):null,newDone=Object.values(S.cards).filter(c=>c.t===t).length;
  const rest=unlearned();
  $('#app').innerHTML=`<section class="band sec" style="text-align:center;justify-items:center"><h1>${quit?'여기까지 저장했어':p>=90?'최고야, 정원이 반짝반짝!':p>=70?'잘했어, 쑥쑥 자라는 중':'괜찮아, 틀린 단어는 내일 또 만나'}</h1>
- <div class="stats" style="width:100%;max-width:640px;text-align:left"><div class="stat"><div class="n">${p}%</div><div class="l">첫 시도 정답률</div></div><div class="stat"><div class="n">${newDone}</div><div class="l">오늘 심은 단어</div></div><div class="stat"><div class="n">+${S.xp-sess.xp0}</div><div class="l">받은 별</div></div><div class="stat"><div class="n">${S.streak.n}일</div><div class="l">연속 학습</div></div></div>
+ ${p===null?'':`<div class="stats" style="width:100%;max-width:640px;text-align:left"><div class="stat"><div class="n">${p}%</div><div class="l">첫 시도 정답률</div></div><div class="stat"><div class="n">${newDone}</div><div class="l">오늘 심은 단어</div></div><div class="stat"><div class="n">+${S.xp-sess.xp0}</div><div class="l">받은 별</div></div><div class="stat"><div class="n">${S.streak.n}일</div><div class="l">연속 학습</div></div></div>`}
  <div class="actions" style="justify-content:center;flex-wrap:wrap">${!quit&&rest.length?`<button class="ghost big" id="more">다음 단어 더 하기 (${Math.min(EXTRA_N,rest.length)}개)</button>`:''}${quit&&pendingValid()?`<button class="pri big" id="resume">이어서 하기 (${S.pending.qi+1}/${S.pending.Q.length})</button><button class="ghost big" id="home">정원으로</button>`:`<button class="pri big" id="home">정원으로</button>`}</div>${!quit&&rest.length?'<p class="small muted" style="margin:0">아직 심을 씨앗이 남아 있어요. 오늘 더 해도 되고, 내일 해도 돼요.</p>':''}</section>`;
  $('#more')&&($('#more').onclick=()=>startStudy('more'));
  const rb=$('#resume');if(rb)rb.onclick=()=>resumePending();
