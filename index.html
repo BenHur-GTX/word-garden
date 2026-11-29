@@ -587,7 +587,7 @@ function learn(it,rev){const w=BY[it.id];
  const sx=$('#spx');if(sx){const f=sx.onclick;sx.onclick=()=>{markStep('ex');f&&f()}}
  $('#mic').onclick=micStart;
  $('#micManual').onclick=()=>{const st=LSTEP;if(!st)return;micStop();const b=$('#micManual');if(b)b.hidden=true;markStep('say',true);micBtnIdle();micSay('말했어요로 확인했어요. 잘했어요!')}; $('#nx').onclick=()=>{if($('#nx').disabled)return;if(rev){backToSentence();return}DONE[it.id]=true;nextStep()};
- learnStepUI();if(sp)sp.focus();
+ learnStepUI();micBtnIdle();if(sp)sp.focus();
  if(rev){const h=$('#lockhint');if(h)h.textContent='이미 다 익힌 단어야. 그림과 예문을 보고 쓰던 문장으로 돌아가자.'}
 }
 function sentence(it){const w=BY[it.id];
