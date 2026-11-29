@@ -1,0 +1,11 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<meta name="robots" content="noindex">
+<title>테스트 상태 초기화</title>
+<body style="font:16px system-ui;padding:24px">
+<p id="m">지우는 중…</p>
+<script>
+try{localStorage.removeItem('jia-word-garden');document.getElementById('m').textContent='이 브라우저의 단어 정원 기록을 지웠습니다.'}
+catch(e){document.getElementById('m').textContent='지우지 못했습니다: '+e.message}
+</script>
+<p><a href="./">단어 정원으로</a></p>
