@@ -442,8 +442,14 @@ function step(){if(qi>=Q.length)return finish();const it=Q[qi];if(it.k==='learn'
 function nextStep(){stopLearnMic();qi++;step()}
 /* 새 단어 3단계 잠금: 1 소리 듣기 → 2 뜻 말하기(마이크) → 3 예문 듣기, 모두 마쳐야 [알겠어!]가 열림 */
 let LSTEP=null;
-function stopLearnMic(){const st=LSTEP;if(!st)return;clearTimeout(st.timer);st.timer=0;const r=st.rec;st.rec=null;st.on=false;
- if(r){try{r.onresult=null;r.onerror=null;r.onend=null;r.abort()}catch(e){}}}
+/* 긴 발화 인식: continuous 유지 + 세션이 끊기면 자동 재연결 + 2초 침묵 디바운스로 확정.
+   안드로이드 Chrome은 continuous=true여도 짧은 침묵·no-speech로 onend를 보내므로, 듣는 동안에는
+   실패로 끊지 않고 새 세션을 이어 붙인다. 하드웨어/권한 오류만 즉시 안내한다. */
+const MIC_SILENCE=2000, MIC_MAX=20000, MIC_NOSPEECH=15000;
+function micTimersClear(st){if(!st)return;clearTimeout(st.silenceTimer);clearTimeout(st.restartTimer);clearInterval(st.watch);st.silenceTimer=0;st.restartTimer=0;st.watch=0}
+function micDetach(rec){if(!rec)return;try{rec.onresult=null;rec.onerror=null;rec.onend=null;rec.onsoundstart=null;rec.onspeechstart=null;rec.onstart=null;rec.abort()}catch(e){}}
+function micStop(){const st=LSTEP;if(!st)return;micTimersClear(st);const s=st.session;st.session=null;st.rec=null;st.on=false;st.finishing=true;if(s)micDetach(s.rec);micBtnIdle()}
+function stopLearnMic(){const st=LSTEP;if(!st)return;micTimersClear(st);const s=st.session;st.session=null;st.rec=null;st.on=false;st.finishing=true;if(s)micDetach(s.rec)}
 function learnStepUI(){const st=LSTEP;if(!st)return;
  [['listen','st1','소리 듣기'],['say','st2','뜻 말하기'],['ex','st3','예문 듣기']].forEach(([k,id,label],i)=>{const el=document.getElementById(id);if(!el)return;const done=!!st[k];
   el.classList.toggle('done',done);el.setAttribute('aria-label',`${i+1}단계 ${label} ${done?'완료':'아직 하지 않음'}`);const n=el.firstElementChild;if(n)n.textContent=done?'✓':String(i+1)});
@@ -452,40 +458,97 @@ function learnStepUI(){const st=LSTEP;if(!st)return;
  const h=document.getElementById('lockhint');if(h)h.textContent=all?'3단계를 모두 마쳤어요. 이제 넘어가요!':`${[st.listen,st.say,st.ex].filter(Boolean).length}/3 완료 · 남은 단계를 하면 [알겠어!]가 열려요`;
  if(all&&!st.ready){st.ready=true;try{nx.focus()}catch(e){}}if(!all)st.ready=false}
 function markStep(k,done){const st=LSTEP;if(!st)return;st[k]=done!==false;learnStepUI()}
-function micSay(html){const m=document.getElementById('micmsg');if(m)m.innerHTML=html}
-function micHeard(txt){const m=document.getElementById('micmsg');if(!m)return;m.textContent='들렸어요: ';const b=document.createElement('b');b.textContent='“'+txt+'”';m.appendChild(b)}
+function micSay(html){const m=document.getElementById('micmsg');if(m)m.textContent=html}
+function micLine(lead,txt,ellipsis){const m=document.getElementById('micmsg');if(!m)return;m.textContent=lead||'';if(txt){const b=document.createElement('b');b.textContent='“'+txt+(ellipsis?'…':'')+'”';m.appendChild(b)}}
+function micHeard(txt){micLine('들렸어요: ',txt,false)}
+function micLive(txt){micLine('듣고 있어요: ',txt,true)}
 function micBtnIdle(){const b=document.getElementById('mic');if(!b)return;b.classList.remove('listening');b.textContent=LSTEP&&LSTEP.say?'🎤 다시 말해보기':'🎤 뜻 말해보기'}
 function micShowManual(){const b=document.getElementById('micManual');if(b)b.hidden=false}
-function micStop(){const st=LSTEP;if(!st)return;clearTimeout(st.timer);st.timer=0;const r=st.rec;st.rec=null;st.on=false;
- if(r){try{r.onresult=null;r.onerror=null;r.onend=null;r.abort()}catch(e){}}micBtnIdle()}
 function micFallback(text){micSay(text);micShowManual()}
 function micFail(code,hard){const st=LSTEP;if(!st)return;st.tries=(st.tries||0)+1;micBtnIdle();
  if(hard||st.tries>=2){micFallback(hard?'마이크를 쓸 수 없어요. 그래도 괜찮아요. 아래 버튼을 누르면 다음으로 넘어가요.':'두 번 다 잘 안 들렸어요. 아래 버튼을 누르면 다음으로 넘어갈 수 있어요.')}
- else micSay(code==='no-speech'?'아직 아무 말도 안 들렸어요. 마이크 가까이에서 다시 말해 볼까요?':'잘 안 들렸어요. 한 번 더 눌러서 말해 볼까요?')}
-function micStart(){const st=LSTEP;if(!st)return;
- if(st.rec){micStop();micSay(st.say?'다시 말하고 싶으면 마이크를 눌러요.':'듣기를 멈췄어요. 다시 누르면 다시 들려요.');return}
+ else micSay(code==='no-speech'?'아직 아무 말도 안 들렸어요. 마이크 가까이에서 다시 말해 볼까요?':code==='heard'?'말소리는 들렸는데 뜻이 잘 안 잡혔어요. 조금 또박또박 다시 말해 볼까요?':'잘 안 들렸어요. 한 번 더 눌러서 말해 볼까요?')}
+/* 지금까지 모인 문장으로 2단계를 마친다. 모인 글자가 없으면 1회 실패로 센다. */
+function micFinish(){
+ const st=LSTEP;if(!st||st.finishing)return;st.finishing=true;
+ micTimersClear(st);
+ const s=st.session;st.session=null;st.rec=null;st.on=false;
+ const text=(st.live||'').replace(/\s+/g,' ').trim();
+ if(s)micDetach(s.rec);
+ micBtnIdle();
+ if(text){st.say=true;markStep('say',true);micHeard(text.slice(0,60));st.finishing=false;return}
+ if(st.say){micSay('듣기를 멈췄어요. 다시 듣고 싶으면 마이크를 눌러요.');st.finishing=false;return}
+ micFail(st.heard?'heard':'no-speech',false);
+ st.finishing=false;
+}
+/* 한 세션을 시작한다. 세션이 끝나면(짧은 침묵·no-speech 포함) 150ms 뒤 새 세션으로 이어 듣는다. */
+function micSession(st){
+ if(!st||!st.on||st.finishing||st.session)return;
  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
- if(!SR){micFallback('이 브라우저에서는 마이크로 말하기를 쓸 수 없어요. 괜찮아요, 아래 버튼을 누르면 넘어가요.');return}
- let rec=null;try{rec=new SR()}catch(e){micFallback('마이크를 켜지 못했어요. 아래 버튼을 누르면 넘어가요.');return}
- st.rec=rec;st.on=true;st.got=false;
- rec.lang='ko-KR';rec.interimResults=true;rec.continuous=false;rec.maxAlternatives=1;
- const b=document.getElementById('mic');if(b){b.classList.add('listening');b.textContent='🎤 듣고 있어요…'}
- micSay('듣고 있어요. 이 단어의 뜻을 한국어로 말해 보세요.');
- rec.onresult=e=>{let t='';try{for(let i=e.resultIndex;i<e.results.length;i++)t+=e.results[i][0].transcript}catch(x){}
-  t=t.replace(/\s+/g,' ').trim();if(!t||st.got)return;st.got=true;
-  micStop();micHeard(t.slice(0,40));markStep('say',true);micBtnIdle()};
- rec.onerror=e=>{const code=(e&&e.error)||'';if(st.got||!st.rec)return;
+ if(!SR){micStop();micFail('start',true);return}
+ let r=null;try{r=new SR()}catch(e){micStop();micFail('start',true);return}
+ const sess={rec:r,finals:'',t0:Date.now()};st.session=sess;st.rec=r;
+ try{r.lang='ko-KR';r.interimResults=true;r.continuous=true;r.maxAlternatives=1}catch(e){}
+ const live=()=>{const t=[st.finalText,sess.finals,st.interim].filter(Boolean).join(' ').replace(/\s+/g,' ').trim();st.live=t;if(t)micLive(t.slice(-90));return t};
+ const bump=()=>{st.heard=true;st.soft=0;clearTimeout(st.silenceTimer);
+  st.silenceTimer=setTimeout(()=>{if(st.on&&!st.finishing)micFinish()},MIC_SILENCE)};
+ r.onstart=()=>{st.heard=st.heard||false};
+ r.onsoundstart=()=>{st.heard=true};
+ r.onspeechstart=()=>{st.heard=true};
+ r.onresult=e=>{if(st.session!==sess)return;
+  let fin='',intr='';
+  try{for(let i=0;i<e.results.length;i++){const rs=e.results[i];const t=(rs[0]&&rs[0].transcript)||'';if(rs.isFinal)fin+=t;else intr+=t}}catch(x){}
+  sess.finals=fin;st.interim=intr;
+  const stext=(fin+intr).replace(/\s+/g,' ').trim();
+  if(st.carry){const c=st.carry;
+   if(stext.indexOf(c)===0){let ft=st.finalText;if(ft.slice(-c.length)===c)ft=ft.slice(0,ft.length-c.length).trim();st.finalText=ft}
+   st.carry=''}
+  if(stext)bump();
+  live()};
+ r.onerror=e=>{if(st.session!==sess)return;
+  const code=(e&&e.error)||'';
   if(code==='not-allowed'||code==='service-not-allowed'){micStop();micFail(code,true);return}
   if(code==='audio-capture'){micStop();micFallback('마이크를 찾지 못했어요. 아래 버튼을 누르면 넘어가요.');return}
-  if(code==='aborted'){micStop();return}
-  micStop();micFail(code,false)};
- rec.onend=()=>{if(st.rec!==rec)return;st.rec=null;st.on=false;clearTimeout(st.timer);st.timer=0;
-  if(!st.got&&!st.say)micFail('no-speech',false)};
- try{rec.start()}catch(e){micStop();micFail('start',false);return}
- st.timer=setTimeout(()=>{if(st.rec===rec&&!st.got){micStop();micFail('no-speech',false)}},12000)}
+  if(code==='no-speech'||code==='aborted'||code==='network')return;
+  st.soft=(st.soft||0)+1;if(st.soft>4){micStop();micFail(code,false)}};
+ r.onend=()=>{if(st.session!==sess)return;
+  if(sess.finals)st.finalText=[st.finalText,sess.finals].filter(Boolean).join(' ');
+  if(st.interim){st.finalText=[st.finalText,st.interim].filter(Boolean).join(' ');st.carry=st.interim}
+  st.session=null;st.rec=null;st.interim='';
+  const t=live();
+  if(!st.on||st.finishing)return;
+  const empty=!t&&Date.now()-sess.t0<400;
+  st.soft=empty?(st.soft||0)+1:0;
+  const delay=Math.min(1000,150+Math.max(0,(st.soft||1)-1)*150);
+  clearTimeout(st.restartTimer);
+  st.restartTimer=setTimeout(()=>{if(st.on&&!st.finishing&&!st.session)micSession(st)},delay)};
+ try{r.start()}catch(e){
+  st.session=null;st.rec=null;
+  if(!st.on||st.finishing)return;
+  st.soft=(st.soft||0)+1;
+  clearTimeout(st.restartTimer);
+  st.restartTimer=setTimeout(()=>{if(st.on&&!st.finishing&&!st.session)micSession(st)},300);
+ }
+}
+function micStart(){const st=LSTEP;if(!st)return;
+ if(st.on){micFinish();return}
+ const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+ if(!SR){micFallback('이 브라우저에서는 마이크로 말하기를 쓸 수 없어요. 괜찮아요, 아래 버튼을 누르면 넘어가요.');return}
+ micTimersClear(st);
+ st.on=true;st.finishing=false;st.session=null;st.rec=null;st.carry='';st.finalText='';st.interim='';st.live='';st.heard=false;st.soft=0;st.t0=Date.now();
+ const b=document.getElementById('mic');if(b){b.classList.add('listening');b.textContent='🎤 듣고 있어요… (누르면 완료)'}
+ micSay('듣고 있어요. 이 단어의 뜻을 한국어로 편하게 말해 보세요. 다 말하고 2초쯤 지나면 알아서 멈춰요.');
+ st.watch=setInterval(()=>{
+  if(!st||st.finishing||!st.on)return;
+  const el=Date.now()-st.t0;
+  if(!st.heard&&el>=MIC_NOSPEECH)micFinish();
+  else if(el>=MIC_MAX)micFinish();
+ },250);
+ micSession(st);
+}
 function learn(it){const w=BY[it.id];
  stopLearnMic();
- LSTEP={listen:false,say:false,ex:false,tries:0,on:false,rec:null,timer:0,ready:false,got:false};
+ LSTEP={listen:false,say:false,ex:false,tries:0,on:false,rec:null,ready:false,session:null,finalText:"",interim:"",live:"",heard:false,soft:0,t0:0,silenceTimer:0,restartTimer:0,watch:0,finishing:false};
  shell(`<div class="card"><span class="tag" style="justify-self:center">새 단어 · 레벨 ${w.l}</span>
  <ol class="steps" id="steps" aria-label="오늘의 3단계"><li class="step" id="st1" aria-label="1단계 소리 듣기 아직 하지 않음"><span class="n">1</span>소리 듣기</li><li class="step" id="st2" aria-label="2단계 뜻 말하기 아직 하지 않음"><span class="n">2</span>뜻 말하기</li><li class="step" id="st3" aria-label="3단계 예문 듣기 아직 하지 않음"><span class="n">3</span>예문 듣기</li></ol>
  ${picHtml(it.id)}<div class="word">${esc(w.w)}</div><div class="pos">${esc(w.p)}</div>
