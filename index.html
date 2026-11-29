@@ -127,7 +127,7 @@ const ymd=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
 const today=()=>ymd(new Date());
 const addDays=(s,n)=>{const d=new Date(s+'T12:00:00');d.setDate(d.getDate()+n);return ymd(d)};
 const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}return a};
-let S={v:1,name:'',cards:{},days:{},xp:0,streak:{n:0,last:''},set:{daily:'auto'},extra:[],sentN:0};
+let S={v:1,name:'',cards:{},days:{},xp:0,streak:{n:0,last:''},set:{daily:'auto'},extra:[],sentN:0,pending:null};
 let db=null,sample=null,tts=null,docRef=null,mode='local',saveBusy=false,saveAgain=false;
 const LS='jia-word-garden';
 
@@ -285,15 +285,17 @@ function viewHome(){
  const p=plan(),c=counts(),wk=recent(7),st=S.streak.last===today()||S.streak.last===addDays(today(),-1)?S.streak.n:0;
  const todayDone=p.due.length===0&&p.left===0&&S.days[today()];
  const rest=unlearned(),canMore=todayDone&&rest.length>0;
+ const pend=pendingValid()?S.pending:null;
  const next=[...Array(7)].map((_,i)=>{const d=addDays(today(),i);const n=Object.values(S.cards).filter(x=>i===0?x.due<=d:x.due===d).length;return{d,n}});
  const mx=Math.max(1,...next.map(x=>x.n));
  $('#app').innerHTML=inappNote()+`
  <section class="band hero">
   <div>
    <h1>${todayDone?'오늘 정원 가꾸기 끝!':'오늘도 정원에 물 주러 가자'}</h1>
-   <p>${todayDone?(canMore?`내일 다시 오면 새싹이 더 자라 있을 거야. 아직 심을 씨앗 <b>${rest.length}개</b>가 남아 있으니 더 하고 싶으면 이어서 해도 좋아.`:'내일 다시 오면 새싹이 더 자라 있을 거야.'):`복습할 단어 <b>${p.due.length}개</b>, 새로 심을 단어 <b>${p.fresh.length}개</b>가 기다리고 있어.`}</p>
-   <button class="pri big" id="go" ${p.due.length+p.fresh.length?'':canMore?'':'disabled'}>${canMore?`다음 단어 더 하기 (${Math.min(EXTRA_N,rest.length)}개)`:todayDone?'오늘 학습 완료':'오늘 학습 시작'}</button>
-   <div class="chips"><span class="chip">연속 <b>${st}일</b></span><span class="chip">별 <b>${S.xp}</b></span><span class="chip">레벨 <b>${level()}</b></span></div>
+   <p>${pend?'멈춘 곳부터 바로 이어서 할 수 있어. ':''}${todayDone?(canMore?`내일 다시 오면 새싹이 더 자라 있을 거야. 아직 심을 씨앗 <b>${rest.length}개</b>가 남아 있으니 더 하고 싶으면 이어서 해도 좋아.`:'내일 다시 오면 새싹이 더 자라 있을 거야.'):`복습할 단어 <b>${p.due.length}개</b>, 새로 심을 단어 <b>${p.fresh.length}개</b>가 기다리고 있어.`}</p>
+   <button class="pri big" id="go" ${pend||p.due.length+p.fresh.length||canMore?'':'disabled'}>${pend?`이어서 하기 (${pend.qi+1}/${pend.Q.length})`:canMore?`다음 단어 더 하기 (${Math.min(EXTRA_N,rest.length)}개)`:todayDone?'오늘 학습 완료':'오늘 학습 시작'}</button>
+   ${pend?`<div class="actions" style="justify-content:flex-start;margin-top:10px"><button class="ghost small" id="fresh">새로 시작</button></div>`:''}
+   <div class="chips"><span class="chip">연속 <b>${st}일</b></span><span class="chip">별 <b>${S.xp}</b></span><span class="chip">레벨 <b>${level()}</b></span>${pend?`<span class="chip">멈춘 곳 <b>${pend.qi+1}/${pend.Q.length}</b></span>`:''}</div>
   </div>
   <figure class="field" style="margin:0"><a href="#garden" aria-label="내 정원 전체 보기">${fieldSvg()}</a>
    <figcaption class="legend"><span><i style="background:var(--seed)"></i>씨앗 ${c[0]}</span><span><i style="background:var(--green);opacity:.55"></i>새싹 ${c[1]}</span><span><i style="background:var(--green)"></i>꽃봉오리 ${c[2]}</span><span><i style="background:var(--sun)"></i>꽃 ${c[3]}</span></figcaption></figure>
@@ -308,7 +310,8 @@ function viewHome(){
   <h3 style="margin-top:32px">앞으로 7일 복습 예정</h3>
   <div class="rows">${next.map((x,i)=>`<div class="row"><span>${i===0?'오늘':i===1?'내일':x.d.slice(5).replace('-','/')}</span><div class="bar"><span style="width:${x.n/mx*100}%"></span></div><span class="v">${x.n}</span></div>`).join('')}</div>
  </section>`;
- const g=$('#go');if(g&&!g.disabled)g.onclick=()=>startStudy(canMore?'more':'');
+ const g=$('#go');if(g&&!g.disabled)g.onclick=()=>{pend?resumePending():startStudy(canMore?'more':'')};
+ const fr=$('#fresh');if(fr)fr.onclick=()=>{S.pending=null;save();startStudy(canMore?'more':'')};
 }
 function viewGarden(){
  $('#app').innerHTML=`<section class="band"><h1>내 정원</h1>
@@ -419,7 +422,28 @@ Give 15 NEW English words one step harder than those, useful for a 10-11 year ol
 }
 
 /* ---------- study session ---------- */
-let Q=[],qi=0,sess=null;
+let Q=[],qi=0,sess=null,DONE={},DRAFTS={},BACK=null,pendTimer=0,LSAVE=null;
+/* 멈춘 곳 이어하기: 진행 상태(Q, qi, sess, 3단계 완료, 문장 초안)를 S.pending에 남겨
+   새로고침·브라우저 종료·[그만] 뒤에도 정확히 같은 자리에서 다시 시작한다. */
+function pendingValid(){const p=S.pending;return !!(p&&p.day===today()&&Array.isArray(p.Q)&&p.qi<p.Q.length)}
+function persistPending(){
+ if(!sess||qi>=Q.length)return;
+ S.pending={day:today(),Q:Q.map(x=>({...x})),qi,sess:JSON.parse(JSON.stringify(sess)),done:{...DONE},drafts:{...DRAFTS},
+  step:(LSTEP&&LSTEP.id)?{id:LSTEP.id,listen:!!LSTEP.listen,say:!!LSTEP.say,ex:!!LSTEP.ex}:null};
+ save();
+}
+function pendSaveSoon(){clearTimeout(pendTimer);pendTimer=setTimeout(persistPending,600)}
+function resumePending(){
+ const p=S.pending;if(!p)return;
+ Q=p.Q.map(x=>({...x}));qi=p.qi;sess=p.sess||{ok:0,tot:0,fresh:0,first:{},xp0:S.xp,sents:0};
+ DONE=p.done||{};DRAFTS=p.drafts||{};BACK=null;LSAVE=p.step||null;
+ prefetch(Q.filter(x=>x.k==='learn').map(x=>x.id));
+ document.querySelector('nav').hidden=true;
+ if(location.hash!=='#study')location.hash='study';
+ step();
+}
+/* 문장 쓰기에서 그림·단어 화면으로 돌아오는 길 */
+function backToSentence(){const it=Q[qi];if(!it||it.k!=='sent'){nextStep();return}BACK=null;sentence(it)}
 function pickQ(id,isNew,step){const c=S.cards[id];if(isNew)return step?'blank':'def';
  const b=c?c.b:0;if(b>=4)return 'spell';if(b>=2)return wordRe(BY[id]).test(BY[id].e)?'blank':'def';return 'def'}
 function startStudy(more){
@@ -431,7 +455,7 @@ function startStudy(more){
  fresh.forEach(id=>{Q.push({k:'learn',id});Q.push({k:'sent',id})});
  shuffle(fresh.slice()).forEach(id=>Q.push({k:'quiz',id,q:'def',isNew:true}));
  shuffle(fresh.slice()).forEach(id=>Q.push({k:'quiz',id,q:wordRe(BY[id]).test(BY[id].e)?'blank':'def',isNew:true,second:true}));
- qi=0;prefetch(fresh.concat(p.due.slice(0,12)));
+ qi=0;DONE={};DRAFTS={};BACK=null;LSAVE=null;persistPending();prefetch(fresh.concat(p.due.slice(0,12)));
  document.querySelector('nav').hidden=true;location.hash='study';step();
 }
 function shell(inner){
@@ -439,7 +463,7 @@ function shell(inner){
  $('#quit').onclick=()=>finish(true);fillPics($('#app'));
 }
 function step(){if(qi>=Q.length)return finish();const it=Q[qi];if(it.k==='learn')return learn(it);if(it.k==='sent')return sentence(it);quiz(it)}
-function nextStep(){stopLearnMic();qi++;step()}
+function nextStep(){stopLearnMic();qi++;if(qi<Q.length)persistPending();step()}
 /* 새 단어 3단계 잠금: 1 소리 듣기 → 2 뜻 말하기(마이크) → 3 예문 듣기, 모두 마쳐야 [알겠어!]가 열림 */
 let LSTEP=null;
 /* 긴 발화 인식: continuous 유지 + 세션이 끊기면 자동 재연결 + 2초 침묵 디바운스로 확정.
@@ -457,7 +481,7 @@ function learnStepUI(){const st=LSTEP;if(!st)return;
  nx.disabled=!all;
  const h=document.getElementById('lockhint');if(h)h.textContent=all?'3단계를 모두 마쳤어요. 이제 넘어가요!':`${[st.listen,st.say,st.ex].filter(Boolean).length}/3 완료 · 남은 단계를 하면 [알겠어!]가 열려요`;
  if(all&&!st.ready){st.ready=true;try{nx.focus()}catch(e){}}if(!all)st.ready=false}
-function markStep(k,done){const st=LSTEP;if(!st)return;st[k]=done!==false;learnStepUI()}
+function markStep(k,done){const st=LSTEP;if(!st)return;st[k]=done!==false;learnStepUI();persistPending()}
 function micSay(html){const m=document.getElementById('micmsg');if(m)m.textContent=html}
 function micLine(lead,txt,ellipsis){const m=document.getElementById('micmsg');if(!m)return;m.textContent=lead||'';if(txt){const b=document.createElement('b');b.textContent='“'+txt+(ellipsis?'…':'')+'”';m.appendChild(b)}}
 function micHeard(txt){micLine('들렸어요: ',txt,false)}
@@ -545,31 +569,42 @@ function micStart(){const st=LSTEP;if(!st)return;
  },250);
  micSession(st);
 }
-function learn(it){const w=BY[it.id];
+function learn(it,rev){const w=BY[it.id];
  stopLearnMic();
- LSTEP={listen:false,say:false,ex:false,tries:0,on:false,rec:null,ready:false,session:null,finalText:"",interim:"",live:"",heard:false,soft:0,t0:0,silenceTimer:0,restartTimer:0,watch:0,finishing:false};
- shell(`<div class="card"><span class="tag" style="justify-self:center">새 단어 · 레벨 ${w.l}</span>
+ const ok=!!rev;
+ LSTEP={listen:ok,say:ok,ex:ok,tries:0,on:false,rec:null,ready:ok,session:null,finalText:"",interim:"",live:"",heard:false,soft:0,t0:0,silenceTimer:0,restartTimer:0,watch:0,finishing:false,id:it.id};
+ /* 멈췄을 때 이미 마친 단계는 그대로 살려 준다 */
+ if(!rev&&LSAVE&&LSAVE.id===it.id){LSTEP.listen=!!LSAVE.listen;LSTEP.say=!!LSAVE.say;LSTEP.ex=!!LSAVE.ex}
+ shell(`<div class="card"><span class="tag" style="justify-self:center">${rev?'그림·단어 다시 보기':'새 단어 · 레벨 '+w.l}</span>
  <ol class="steps" id="steps" aria-label="오늘의 3단계"><li class="step" id="st1" aria-label="1단계 소리 듣기 아직 하지 않음"><span class="n">1</span>소리 듣기</li><li class="step" id="st2" aria-label="2단계 뜻 말하기 아직 하지 않음"><span class="n">2</span>뜻 말하기</li><li class="step" id="st3" aria-label="3단계 예문 듣기 아직 하지 않음"><span class="n">3</span>예문 듣기</li></ol>
  ${picHtml(it.id)}<div class="word">${esc(w.w)}</div><div class="pos">${esc(w.p)}</div>
  <button class="speak" id="sp" aria-label="단어 발음 듣기">${SPK}</button><div class="def">${esc(w.d)}</div>
  <div class="micbox"><button class="micbtn" id="mic">🎤 뜻 말해보기</button><p class="micmsg" id="micmsg" aria-live="polite">이 단어의 뜻을 한국어로 말해 보세요.</p><button class="ghost small" id="micManual" hidden>소리가 안 들려요 · 말했어요</button></div>
  ${exBox(w)}
- <div class="actions"><div class="lockhint" id="lockhint" aria-live="polite">0/3 완료 · 남은 단계를 하면 [알겠어!]가 열려요</div><button class="pri big" id="nx" disabled aria-describedby="lockhint">알겠어!</button></div></div>`);
+ <div class="actions"><div class="lockhint" id="lockhint" aria-live="polite">0/3 완료 · 남은 단계를 하면 [알겠어!]가 열려요</div><button class="pri big" id="nx" disabled aria-describedby="lockhint">${rev?'문장 쓰기로 돌아가기':'알겠어!'}</button></div></div>`);
  bindSpeak(w);
  const sp=$('#sp');if(sp){const f=sp.onclick;sp.onclick=()=>{markStep('listen');f&&f()}}
  const sx=$('#spx');if(sx){const f=sx.onclick;sx.onclick=()=>{markStep('ex');f&&f()}}
  $('#mic').onclick=micStart;
  $('#micManual').onclick=()=>{const st=LSTEP;if(!st)return;micStop();const b=$('#micManual');if(b)b.hidden=true;markStep('say',true);micBtnIdle();micSay('말했어요로 확인했어요. 잘했어요!')};
- $('#nx').onclick=()=>{if($('#nx').disabled)return;nextStep()};
+ $('#nx').onclick=()=>{if($('#nx').disabled)return;if(rev){backToSentence();return}DONE[it.id]=true;nextStep()};
  learnStepUI();if(sp)sp.focus();
+ if(rev){const h=$('#lockhint');if(h)h.textContent='이미 다 익힌 단어야. 그림과 예문을 보고 쓰던 문장으로 돌아가자.'}
 }
 function sentence(it){const w=BY[it.id];
+ persistPending();
  shell(`<div class="card"><h2>${esc(w.w)} 로 나만의 문장 만들기</h2><p class="muted small" style="margin:0">예문을 따라 쓰지 말고 내 이야기로 만들어 봐. 짧아도 좋아.</p>
  <div class="ex small">${markEx(w)}</div>
- <textarea id="tx" rows="3" maxlength="200" placeholder="예: My cat ..." aria-label="내 문장" lang="en" autocapitalize="sentences"></textarea>
+ <div class="actions" style="justify-content:flex-start"><button class="ghost small" id="peek">← 그림·단어 다시 보기</button></div>
+ <textarea id="tx" rows="3" maxlength="200" placeholder="예: My cat ..." aria-label="내 문장" lang="en" autocapitalize="sentences">${esc(DRAFTS[it.id]||'')}</textarea>
  <div id="fbx"></div>
  <div class="actions"><button class="ghost" id="sk">다음에 할래</button><button class="pri" id="ck">${sample?'클로드 선생님께 보여주기':'저장하고 확인하기'}</button></div></div>`);
- const tx=$('#tx');tx.focus();$('#sk').onclick=nextStep;
+ const tx=$('#tx');tx.focus();
+ const setDraft=v=>{DRAFTS[it.id]=v;pendSaveSoon()};
+ tx.oninput=()=>setDraft(tx.value);
+ tx.onblur=()=>{DRAFTS[it.id]=tx.value;persistPending()};
+ $('#peek').onclick=()=>{DRAFTS[it.id]=tx.value;persistPending();BACK=qi;learn(it,true)};
+ $('#sk').onclick=nextStep;
  $('#ck').onclick=async()=>{const t=tx.value.trim();if(t.length<3){tx.focus();return}
   const ck=$('#ck');ck.disabled=true;$('#sk').disabled=true;
   let fb={st:0,c:'',b:''};
@@ -584,6 +619,7 @@ Judge: is the target word used with the right meaning, and is the grammar right?
    fb={st:1+(hasW?1:0)+(form&&words?1:0),b:'',c:[hasW?'단어를 넣었어.':'오늘 단어 '+w.w+' 가 문장에 들어갔는지 확인해 봐.',form?'':'대문자로 시작하고 마침표로 끝내 보자.',words?'':'네 단어 이상으로 조금 더 길게 써 보자.'].filter(Boolean).join(' ')+' 뜻이 맞는지는 부모님이 봐 주실 거야.'}}
   S.xp+=10+fb.st*5;sess.sents++;
   saveSentence(it.id,{t,st:fb.st,c:fb.c,b:fb.b,at:new Date().toISOString()});
+  delete DRAFTS[it.id];persistPending();
   $('#fbx').innerHTML=`<div class="fb ${fb.st===1?'no':'ok'}">${fb.st?`<div class="stars" aria-label="별 ${fb.st}개">${'★'.repeat(fb.st)}${'☆'.repeat(3-fb.st)}</div>`:''}<div>${esc(fb.c||'멋진 문장 저장 완료!')}</div>${fb.b&&fb.b!==t?`<div class="en" style="font-weight:600;margin-top:6px">${esc(fb.b)}</div>`:''}</div>`;
   ck.textContent='다음';ck.disabled=false;ck.onclick=nextStep;$('#sk').hidden=true;ck.focus();
  };
@@ -607,7 +643,7 @@ function quiz(it){const w=BY[it.id];let body='';prepAudio(w);
   if(!ok){Q.splice(Math.min(qi+4,Q.length),0,{...it})}
   $('#fbx').innerHTML=ok?`<div class="fb ok">맞았어! +10 ${note?esc(note):''}</div>`:`<div class="fb no">정답은 <span class="en">${esc(w.w)}</span>. 조금 뒤에 다시 나올 거야.</div>${exBox(w,'small')}`;
   $('#act').innerHTML=`<button class="ghost speak" id="sp" aria-label="단어 발음 듣기" style="margin:0">${SPK}</button><button class="pri big" id="nx">다음</button>`;
-  bindSpeak(w);$('#nx').onclick=nextStep;$('#nx').focus();save();
+  bindSpeak(w);$('#nx').onclick=nextStep;$('#nx').focus();persistPending();save();
  };
  if(it.q==='spell'){const f=$('#sf');$('#sv').focus();f.onsubmit=e=>{e.preventDefault();const v=$('#sv').value.trim().toLowerCase().replace(/’/g,"'"),a=w.w.toLowerCase();
    if(!v)return;const d=lev(v,a);f.querySelector('button').disabled=true;$('#sv').disabled=true;
@@ -618,8 +654,12 @@ function quiz(it){const w=BY[it.id];let body='';prepAudio(w);
 function finish(quit,silent){
  stopLearnMic();
  const t=today();
+ /* 끝까지 마쳤을 때만 멈춘 곳을 지운다. [그만]이나 화면 이동은 S.pending을 남겨 이어하기로 돌려준다. */
+ if(sess&&!quit)S.pending=null;
+ else if(sess&&quit&&qi<Q.length)persistPending();
  if(sess&&sess.tot>0){if(S.streak.last!==t){S.streak.n=S.streak.last===addDays(t,-1)?S.streak.n+1:1;S.streak.last=t}
   Object.keys(S.days).sort().slice(0,-90).forEach(k=>delete S.days[k]);save()}
+ else save();
  document.querySelector('nav').hidden=false;
  if(silent){sess=null;return}
  if(!sess||!sess.tot){sess=null;location.replace('#home');route();return}
@@ -627,15 +667,16 @@ function finish(quit,silent){
  const rest=unlearned();
  $('#app').innerHTML=`<section class="band sec" style="text-align:center;justify-items:center"><h1>${quit?'여기까지 저장했어':p>=90?'최고야, 정원이 반짝반짝!':p>=70?'잘했어, 쑥쑥 자라는 중':'괜찮아, 틀린 단어는 내일 또 만나'}</h1>
  <div class="stats" style="width:100%;max-width:640px;text-align:left"><div class="stat"><div class="n">${p}%</div><div class="l">첫 시도 정답률</div></div><div class="stat"><div class="n">${newDone}</div><div class="l">오늘 심은 단어</div></div><div class="stat"><div class="n">+${S.xp-sess.xp0}</div><div class="l">받은 별</div></div><div class="stat"><div class="n">${S.streak.n}일</div><div class="l">연속 학습</div></div></div>
- <div class="actions" style="justify-content:center;flex-wrap:wrap">${!quit&&rest.length?`<button class="ghost big" id="more">다음 단어 더 하기 (${Math.min(EXTRA_N,rest.length)}개)</button>`:''}<button class="pri big" id="home">정원으로</button></div>${!quit&&rest.length?'<p class="small muted" style="margin:0">아직 심을 씨앗이 남아 있어요. 오늘 더 해도 되고, 내일 해도 돼요.</p>':''}</section>`;
+ <div class="actions" style="justify-content:center;flex-wrap:wrap">${!quit&&rest.length?`<button class="ghost big" id="more">다음 단어 더 하기 (${Math.min(EXTRA_N,rest.length)}개)</button>`:''}${quit&&pendingValid()?`<button class="pri big" id="resume">이어서 하기 (${S.pending.qi+1}/${S.pending.Q.length})</button><button class="ghost big" id="home">정원으로</button>`:`<button class="pri big" id="home">정원으로</button>`}</div>${!quit&&rest.length?'<p class="small muted" style="margin:0">아직 심을 씨앗이 남아 있어요. 오늘 더 해도 되고, 내일 해도 돼요.</p>':''}</section>`;
  $('#more')&&($('#more').onclick=()=>startStudy('more'));
+ const rb=$('#resume');if(rb)rb.onclick=()=>resumePending();
  $('#home').onclick=()=>{location.replace('#home');route()};sess=null;
 }
 
 window.addEventListener('hashchange',()=>{if(sess&&location.hash!=='#study')finish(true,true);if($('#dlg').open)$('#dlg').close();route()});
 window.addEventListener('popstate',()=>{const d=$('#dlg');if(d.open&&!(history.state&&history.state.dlg))d.close()});
 if(!location.hash||location.hash==='#study')history.replaceState(null,'','#home');
-(async()=>{await initStore();buildWords();brand();route()})();
+(async()=>{await initStore();if(S.pending&&(S.pending.day!==today()||!(Array.isArray(S.pending.Q)&&S.pending.qi<S.pending.Q.length))){S.pending=null;save()}buildWords();brand();route()})();
 }
 </script>
 </body>
