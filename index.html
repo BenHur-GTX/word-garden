@@ -466,14 +466,14 @@ function micStart(){const st=LSTEP;if(!st)return;
  micSay('듣고 있어요. 이 단어의 뜻을 한국어로 말해 보세요.');
  rec.onresult=e=>{let t='';try{for(let i=e.resultIndex;i<e.results.length;i++)t+=e.results[i][0].transcript}catch(x){}
   t=t.replace(/\s+/g,' ').trim();if(!t||st.got)return;st.got=true;
-  micStop();micHeard(t.slice(0,40));markStep('say',true)};
+  micStop();micHeard(t.slice(0,40));markStep('say',true);micBtnIdle()};
  rec.onerror=e=>{const code=(e&&e.error)||'';if(st.got||!st.rec)return;
   if(code==='not-allowed'||code==='service-not-allowed'){micStop();micFail(code,true);return}
   if(code==='audio-capture'){micStop();micFallback('마이크를 찾지 못했어요. 아래 버튼을 누르면 넘어가요.');return}
   if(code==='aborted'){micStop();return}
   micStop();micFail(code,false)};
  rec.onend=()=>{if(st.rec!==rec)return;st.rec=null;st.on=false;clearTimeout(st.timer);st.timer=0;
-  if(!st.got&&!st.say)micSay('아직 아무 말도 안 들렸어요. 마이크를 한 번 더 눌러 볼까요?')};
+  if(!st.got&&!st.say)micFail('no-speech',false)};
  try{rec.start()}catch(e){micStop();micFail('start',false);return}
  st.timer=setTimeout(()=>{if(st.rec===rec&&!st.got){micStop();micFail('no-speech',false)}},12000)}
 function learn(it){const w=BY[it.id];
