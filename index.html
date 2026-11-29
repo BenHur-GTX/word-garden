@@ -475,8 +475,8 @@ function micFinish(){
  const s=st.session;st.session=null;st.rec=null;st.on=false;
  const text=(st.live||'').replace(/\s+/g,' ').trim();
  if(s)micDetach(s.rec);
+ if(text){st.say=true;st.tries=0;markStep('say',true);micBtnIdle();micHeard(text.slice(0,60));st.finishing=false;return}
  micBtnIdle();
- if(text){st.say=true;st.tries=0;markStep('say',true);micHeard(text.slice(0,60));st.finishing=false;return}
  if(st.say){micSay('듣기를 멈췄어요. 다시 듣고 싶으면 마이크를 눌러요.');st.finishing=false;return}
  micFail(st.heard?'heard':'no-speech',false);
  st.finishing=false;
