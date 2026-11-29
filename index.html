@@ -476,7 +476,7 @@ function micFinish(){
  const text=(st.live||'').replace(/\s+/g,' ').trim();
  if(s)micDetach(s.rec);
  micBtnIdle();
- if(text){st.say=true;markStep('say',true);micHeard(text.slice(0,60));st.finishing=false;return}
+ if(text){st.say=true;st.tries=0;markStep('say',true);micHeard(text.slice(0,60));st.finishing=false;return}
  if(st.say){micSay('듣기를 멈췄어요. 다시 듣고 싶으면 마이크를 눌러요.');st.finishing=false;return}
  micFail(st.heard?'heard':'no-speech',false);
  st.finishing=false;
@@ -492,7 +492,6 @@ function micSession(st){
  const live=()=>{const t=[st.finalText,sess.finals,st.interim].filter(Boolean).join(' ').replace(/\s+/g,' ').trim();st.live=t;if(t)micLive(t.slice(-90));return t};
  const bump=()=>{st.heard=true;st.soft=0;clearTimeout(st.silenceTimer);
   st.silenceTimer=setTimeout(()=>{if(st.on&&!st.finishing)micFinish()},MIC_SILENCE)};
- r.onstart=()=>{st.heard=st.heard||false};
  r.onsoundstart=()=>{st.heard=true};
  r.onspeechstart=()=>{st.heard=true};
  r.onresult=e=>{if(st.session!==sess)return;
@@ -500,7 +499,7 @@ function micSession(st){
   try{for(let i=0;i<e.results.length;i++){const rs=e.results[i];const t=(rs[0]&&rs[0].transcript)||'';if(rs.isFinal)fin+=t;else intr+=t}}catch(x){}
   sess.finals=fin;st.interim=intr;
   const stext=(fin+intr).replace(/\s+/g,' ').trim();
-  if(st.carry){const c=st.carry;
+  if(st.carry){const c=st.carry.replace(/\s+/g,' ').trim();
    if(stext.indexOf(c)===0){let ft=st.finalText;if(ft.slice(-c.length)===c)ft=ft.slice(0,ft.length-c.length).trim();st.finalText=ft}
    st.carry=''}
   if(stext)bump();
@@ -513,7 +512,7 @@ function micSession(st){
   st.soft=(st.soft||0)+1;if(st.soft>4){micStop();micFail(code,false)}};
  r.onend=()=>{if(st.session!==sess)return;
   if(sess.finals)st.finalText=[st.finalText,sess.finals].filter(Boolean).join(' ');
-  if(st.interim){st.finalText=[st.finalText,st.interim].filter(Boolean).join(' ');st.carry=st.interim}
+  if(st.interim){const it=st.interim.replace(/\s+/g,' ').trim();if(it){st.finalText=[st.finalText,it].filter(Boolean).join(' ');st.carry=it}}
   st.session=null;st.rec=null;st.interim='';
   const t=live();
   if(!st.on||st.finishing)return;
