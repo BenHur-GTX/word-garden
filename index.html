@@ -82,6 +82,19 @@ nav a[aria-current=page]{background:var(--soft);font-weight:700}
 .speak{width:44px;height:44px;padding:0;border-radius:50%;display:inline-grid;place-items:center;margin:0 auto}
 .stars{color:var(--sun);font-size:24px;letter-spacing:2px}
 .tag{display:inline-block;font-size:13px;border-radius:999px;padding:2px 10px;background:var(--soft);white-space:nowrap}
+/* 새 단어 3단계 */
+.steps{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(108px,1fr));gap:8px}
+.step{display:flex;align-items:center;gap:7px;font-size:13px;color:var(--mute);background:var(--soft);border:2px solid transparent;border-radius:999px;padding:6px 10px}
+.step .n{width:22px;height:22px;flex:none;border-radius:50%;background:var(--line);color:var(--ink);display:inline-grid;place-items:center;font-family:Nunito;font-weight:800;font-size:12px}
+.step.done{color:var(--green);background:color-mix(in srgb,var(--green) 12%,var(--bg));border-color:var(--green)}
+.step.done .n{background:var(--green);color:var(--greenInk)}
+.micbox{display:grid;gap:8px;justify-items:center;text-align:center;background:var(--soft);border-radius:18px;padding:14px 12px}
+.micbtn{background:var(--sun);color:#3a2c00;font-weight:700;border-radius:999px;min-height:48px;padding:10px 22px}
+.micbtn:hover{background:var(--sun)}
+.micbtn.listening{background:var(--green);color:var(--greenInk);animation:pulse 1.2s ease-in-out infinite}
+.micmsg{font-size:14px;color:var(--mute);margin:0;min-height:1.5em}
+.micmsg b{color:var(--green)}
+.lockhint{font-size:13px;color:var(--mute);flex:1 1 160px;align-self:center;text-align:left}
 /* garden list */
 .tools{display:flex;gap:10px;flex-wrap:wrap;margin:16px 0}.tools input{flex:1 1 220px;width:auto}.tools select{width:auto}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
@@ -419,12 +432,67 @@ function shell(inner){
  $('#quit').onclick=()=>finish(true);fillPics($('#app'));
 }
 function step(){if(qi>=Q.length)return finish();const it=Q[qi];if(it.k==='learn')return learn(it);if(it.k==='sent')return sentence(it);quiz(it)}
-function nextStep(){qi++;step()}
+function nextStep(){stopLearnMic();qi++;step()}
+/* 새 단어 3단계 잠금: 1 소리 듣기 → 2 뜻 말하기(마이크) → 3 예문 듣기, 모두 마쳐야 [알겠어!]가 열림 */
+let LSTEP=null;
+function stopLearnMic(){const st=LSTEP;if(!st)return;clearTimeout(st.timer);st.timer=0;const r=st.rec;st.rec=null;st.on=false;
+ if(r){try{r.onresult=null;r.onerror=null;r.onend=null;r.abort()}catch(e){}}}
+function learnStepUI(){const st=LSTEP;if(!st)return;
+ [['listen','st1','소리 듣기'],['say','st2','뜻 말하기'],['ex','st3','예문 듣기']].forEach(([k,id,label],i)=>{const el=document.getElementById(id);if(!el)return;const done=!!st[k];
+  el.classList.toggle('done',done);el.setAttribute('aria-label',`${i+1}단계 ${label} ${done?'완료':'아직 하지 않음'}`);const n=el.firstElementChild;if(n)n.textContent=done?'✓':String(i+1)});
+ const nx=document.getElementById('nx');if(!nx)return;const all=!!(st.listen&&st.say&&st.ex);
+ nx.disabled=!all;
+ const h=document.getElementById('lockhint');if(h)h.textContent=all?'3단계를 모두 마쳤어요. 이제 넘어가요!':`${[st.listen,st.say,st.ex].filter(Boolean).length}/3 완료 · 남은 단계를 하면 [알겠어!]가 열려요`;
+ if(all&&!st.ready){st.ready=true;try{nx.focus()}catch(e){}}if(!all)st.ready=false}
+function markStep(k,done){const st=LSTEP;if(!st)return;st[k]=done!==false;learnStepUI()}
+function micSay(html){const m=document.getElementById('micmsg');if(m)m.innerHTML=html}
+function micHeard(txt){const m=document.getElementById('micmsg');if(!m)return;m.textContent='들렸어요: ';const b=document.createElement('b');b.textContent='“'+txt+'”';m.appendChild(b)}
+function micBtnIdle(){const b=document.getElementById('mic');if(!b)return;b.classList.remove('listening');b.textContent=LSTEP&&LSTEP.say?'🎤 다시 말해보기':'🎤 뜻 말해보기'}
+function micShowManual(){const b=document.getElementById('micManual');if(b)b.hidden=false}
+function micStop(){const st=LSTEP;if(!st)return;clearTimeout(st.timer);st.timer=0;const r=st.rec;st.rec=null;st.on=false;
+ if(r){try{r.onresult=null;r.onerror=null;r.onend=null;r.abort()}catch(e){}}micBtnIdle()}
+function micFallback(text){micSay(text);micShowManual()}
+function micFail(code,hard){const st=LSTEP;if(!st)return;st.tries=(st.tries||0)+1;micBtnIdle();
+ if(hard||st.tries>=2){micFallback(hard?'마이크를 쓸 수 없어요. 그래도 괜찮아요. 아래 버튼을 누르면 다음으로 넘어가요.':'두 번 다 잘 안 들렸어요. 아래 버튼을 누르면 다음으로 넘어갈 수 있어요.')}
+ else micSay(code==='no-speech'?'아직 아무 말도 안 들렸어요. 마이크 가까이에서 다시 말해 볼까요?':'잘 안 들렸어요. 한 번 더 눌러서 말해 볼까요?')}
+function micStart(){const st=LSTEP;if(!st)return;
+ if(st.rec){micStop();micSay(st.say?'다시 말하고 싶으면 마이크를 눌러요.':'듣기를 멈췄어요. 다시 누르면 다시 들려요.');return}
+ const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+ if(!SR){micFallback('이 브라우저에서는 마이크로 말하기를 쓸 수 없어요. 괜찮아요, 아래 버튼을 누르면 넘어가요.');return}
+ let rec=null;try{rec=new SR()}catch(e){micFallback('마이크를 켜지 못했어요. 아래 버튼을 누르면 넘어가요.');return}
+ st.rec=rec;st.on=true;st.got=false;
+ rec.lang='ko-KR';rec.interimResults=true;rec.continuous=false;rec.maxAlternatives=1;
+ const b=document.getElementById('mic');if(b){b.classList.add('listening');b.textContent='🎤 듣고 있어요…'}
+ micSay('듣고 있어요. 이 단어의 뜻을 한국어로 말해 보세요.');
+ rec.onresult=e=>{let t='';try{for(let i=e.resultIndex;i<e.results.length;i++)t+=e.results[i][0].transcript}catch(x){}
+  t=t.replace(/\s+/g,' ').trim();if(!t||st.got)return;st.got=true;
+  micStop();micHeard(t.slice(0,40));markStep('say',true)};
+ rec.onerror=e=>{const code=(e&&e.error)||'';if(st.got||!st.rec)return;
+  if(code==='not-allowed'||code==='service-not-allowed'){micStop();micFail(code,true);return}
+  if(code==='audio-capture'){micStop();micFallback('마이크를 찾지 못했어요. 아래 버튼을 누르면 넘어가요.');return}
+  if(code==='aborted'){micStop();return}
+  micStop();micFail(code,false)};
+ rec.onend=()=>{if(st.rec!==rec)return;st.rec=null;st.on=false;clearTimeout(st.timer);st.timer=0;
+  if(!st.got&&!st.say)micSay('아직 아무 말도 안 들렸어요. 마이크를 한 번 더 눌러 볼까요?')};
+ try{rec.start()}catch(e){micStop();micFail('start',false);return}
+ st.timer=setTimeout(()=>{if(st.rec===rec&&!st.got){micStop();micFail('no-speech',false)}},12000)}
 function learn(it){const w=BY[it.id];
- shell(`<div class="card"><span class="tag" style="justify-self:center">새 단어 · 레벨 ${w.l}</span>${picHtml(it.id)}<div class="word">${esc(w.w)}</div><div class="pos">${esc(w.p)}</div>
- <button class="speak" id="sp" aria-label="단어 발음 듣기">${SPK}</button><div class="def">${esc(w.d)}</div>${exBox(w)}
- <div class="actions"><button class="pri big" id="nx">알겠어!</button></div></div>`);
- bindSpeak(w);$('#nx').onclick=nextStep;$('#nx').focus();
+ stopLearnMic();
+ LSTEP={listen:false,say:false,ex:false,tries:0,on:false,rec:null,timer:0,ready:false,got:false};
+ shell(`<div class="card"><span class="tag" style="justify-self:center">새 단어 · 레벨 ${w.l}</span>
+ <ol class="steps" id="steps" aria-label="오늘의 3단계"><li class="step" id="st1" aria-label="1단계 소리 듣기 아직 하지 않음"><span class="n">1</span>소리 듣기</li><li class="step" id="st2" aria-label="2단계 뜻 말하기 아직 하지 않음"><span class="n">2</span>뜻 말하기</li><li class="step" id="st3" aria-label="3단계 예문 듣기 아직 하지 않음"><span class="n">3</span>예문 듣기</li></ol>
+ ${picHtml(it.id)}<div class="word">${esc(w.w)}</div><div class="pos">${esc(w.p)}</div>
+ <button class="speak" id="sp" aria-label="단어 발음 듣기">${SPK}</button><div class="def">${esc(w.d)}</div>
+ <div class="micbox"><button class="micbtn" id="mic">🎤 뜻 말해보기</button><p class="micmsg" id="micmsg" aria-live="polite">이 단어의 뜻을 한국어로 말해 보세요.</p><button class="ghost small" id="micManual" hidden>소리가 안 들려요 · 말했어요</button></div>
+ ${exBox(w)}
+ <div class="actions"><div class="lockhint" id="lockhint" aria-live="polite">0/3 완료 · 남은 단계를 하면 [알겠어!]가 열려요</div><button class="pri big" id="nx" disabled aria-describedby="lockhint">알겠어!</button></div></div>`);
+ bindSpeak(w);
+ const sp=$('#sp');if(sp){const f=sp.onclick;sp.onclick=()=>{markStep('listen');f&&f()}}
+ const sx=$('#spx');if(sx){const f=sx.onclick;sx.onclick=()=>{markStep('ex');f&&f()}}
+ $('#mic').onclick=micStart;
+ $('#micManual').onclick=()=>{const st=LSTEP;if(!st)return;micStop();const b=$('#micManual');if(b)b.hidden=true;markStep('say',true);micBtnIdle();micSay('말했어요로 확인했어요. 잘했어요!')};
+ $('#nx').onclick=()=>{if($('#nx').disabled)return;nextStep()};
+ learnStepUI();if(sp)sp.focus();
 }
 function sentence(it){const w=BY[it.id];
  shell(`<div class="card"><h2>${esc(w.w)} 로 나만의 문장 만들기</h2><p class="muted small" style="margin:0">예문을 따라 쓰지 말고 내 이야기로 만들어 봐. 짧아도 좋아.</p>
@@ -479,6 +547,7 @@ function quiz(it){const w=BY[it.id];let body='';prepAudio(w);
    $('#app').querySelectorAll('.opts button').forEach(x=>{x.disabled=true;if(x.dataset.a===it.id)x.classList.add('ok')});if(!ok)b.classList.add('no');done(ok)};
 }
 function finish(quit,silent){
+ stopLearnMic();
  const t=today();
  if(sess&&sess.tot>0){if(S.streak.last!==t){S.streak.n=S.streak.last===addDays(t,-1)?S.streak.n+1:1;S.streak.last=t}
   Object.keys(S.days).sort().slice(0,-90).forEach(k=>delete S.days[k]);save()}
