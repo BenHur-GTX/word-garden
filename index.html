@@ -255,6 +255,9 @@ function plan(){
  return{due:due.slice(0,40),dueAll:due.length,fresh,n,why,dueTom,left};
 }
 function level(){const w=WORDS.find(w=>!S.cards[w.id]);return w?w.l:(WORDS[WORDS.length-1]||{l:1}).l}
+/* 오늘 몫을 다 해도 아직 안 심은 씨앗이 있으면 한 번에 EXTRA_N개씩 더 열어 준다 */
+const EXTRA_N=5;
+function unlearned(){return WORDS.filter(w=>!S.cards[w.id]).map(w=>w.id)}
 function grade(id,ok,isNew){
  const t=today(),d=S.days[t]=S.days[t]||{n:0,r:0,c:0};
  let c=S.cards[id];
@@ -281,14 +284,15 @@ function inappNote(){return INAPP?`<section class="band" style="padding-bottom:0
 function viewHome(){
  const p=plan(),c=counts(),wk=recent(7),st=S.streak.last===today()||S.streak.last===addDays(today(),-1)?S.streak.n:0;
  const todayDone=p.due.length===0&&p.left===0&&S.days[today()];
+ const rest=unlearned(),canMore=todayDone&&rest.length>0;
  const next=[...Array(7)].map((_,i)=>{const d=addDays(today(),i);const n=Object.values(S.cards).filter(x=>i===0?x.due<=d:x.due===d).length;return{d,n}});
  const mx=Math.max(1,...next.map(x=>x.n));
  $('#app').innerHTML=inappNote()+`
  <section class="band hero">
   <div>
    <h1>${todayDone?'오늘 정원 가꾸기 끝!':'오늘도 정원에 물 주러 가자'}</h1>
-   <p>${todayDone?'내일 다시 오면 새싹이 더 자라 있을 거야.':`복습할 단어 <b>${p.due.length}개</b>, 새로 심을 단어 <b>${p.fresh.length}개</b>가 기다리고 있어.`}</p>
-   <button class="pri big" id="go" ${p.due.length+p.fresh.length?'':'disabled'}>${todayDone?'오늘 학습 완료':'오늘 학습 시작'}</button>
+   <p>${todayDone?(canMore?`내일 다시 오면 새싹이 더 자라 있을 거야. 아직 심을 씨앗 <b>${rest.length}개</b>가 남아 있으니 더 하고 싶으면 이어서 해도 좋아.`:'내일 다시 오면 새싹이 더 자라 있을 거야.'):`복습할 단어 <b>${p.due.length}개</b>, 새로 심을 단어 <b>${p.fresh.length}개</b>가 기다리고 있어.`}</p>
+   <button class="pri big" id="go" ${p.due.length+p.fresh.length?'':canMore?'':'disabled'}>${canMore?`다음 단어 더 하기 (${Math.min(EXTRA_N,rest.length)}개)`:todayDone?'오늘 학습 완료':'오늘 학습 시작'}</button>
    <div class="chips"><span class="chip">연속 <b>${st}일</b></span><span class="chip">별 <b>${S.xp}</b></span><span class="chip">레벨 <b>${level()}</b></span></div>
   </div>
   <figure class="field" style="margin:0"><a href="#garden" aria-label="내 정원 전체 보기">${fieldSvg()}</a>
@@ -304,7 +308,7 @@ function viewHome(){
   <h3 style="margin-top:32px">앞으로 7일 복습 예정</h3>
   <div class="rows">${next.map((x,i)=>`<div class="row"><span>${i===0?'오늘':i===1?'내일':x.d.slice(5).replace('-','/')}</span><div class="bar"><span style="width:${x.n/mx*100}%"></span></div><span class="v">${x.n}</span></div>`).join('')}</div>
  </section>`;
- const g=$('#go');if(g&&!g.disabled)g.onclick=()=>startStudy();
+ const g=$('#go');if(g&&!g.disabled)g.onclick=()=>startStudy(canMore?'more':'');
 }
 function viewGarden(){
  $('#app').innerHTML=`<section class="band"><h1>내 정원</h1>
@@ -418,13 +422,16 @@ Give 15 NEW English words one step harder than those, useful for a 10-11 year ol
 let Q=[],qi=0,sess=null;
 function pickQ(id,isNew,step){const c=S.cards[id];if(isNew)return step?'blank':'def';
  const b=c?c.b:0;if(b>=4)return 'spell';if(b>=2)return wordRe(BY[id]).test(BY[id].e)?'blank':'def';return 'def'}
-function startStudy(){
- const p=plan();sess={ok:0,tot:0,fresh:p.fresh.length,first:{},xp0:S.xp,sents:0};
+function startStudy(more){
+ const p=plan();let fresh=p.fresh.slice();
+ if(more==='more'){const rest=unlearned().filter(id=>!fresh.includes(id));fresh=fresh.concat(rest.slice(0,EXTRA_N))}
+ if(!fresh.length&&!p.due.length)return;
+ sess={ok:0,tot:0,fresh:fresh.length,first:{},xp0:S.xp,sents:0};
  Q=shuffle(p.due.map(id=>({k:'quiz',id,q:pickQ(id),isNew:false})));
- p.fresh.forEach(id=>{Q.push({k:'learn',id});Q.push({k:'sent',id})});
- shuffle(p.fresh.slice()).forEach(id=>Q.push({k:'quiz',id,q:'def',isNew:true}));
- shuffle(p.fresh.slice()).forEach(id=>Q.push({k:'quiz',id,q:wordRe(BY[id]).test(BY[id].e)?'blank':'def',isNew:true,second:true}));
- qi=0;prefetch(p.fresh.concat(p.due.slice(0,12)));
+ fresh.forEach(id=>{Q.push({k:'learn',id});Q.push({k:'sent',id})});
+ shuffle(fresh.slice()).forEach(id=>Q.push({k:'quiz',id,q:'def',isNew:true}));
+ shuffle(fresh.slice()).forEach(id=>Q.push({k:'quiz',id,q:wordRe(BY[id]).test(BY[id].e)?'blank':'def',isNew:true,second:true}));
+ qi=0;prefetch(fresh.concat(p.due.slice(0,12)));
  document.querySelector('nav').hidden=true;location.hash='study';step();
 }
 function shell(inner){
@@ -555,9 +562,11 @@ function finish(quit,silent){
  if(silent){sess=null;return}
  if(!sess||!sess.tot){sess=null;location.replace('#home');route();return}
  const p=Math.round(sess.ok/sess.tot*100),newDone=Object.values(S.cards).filter(c=>c.t===t).length;
+ const rest=unlearned();
  $('#app').innerHTML=`<section class="band sec" style="text-align:center;justify-items:center"><h1>${quit?'여기까지 저장했어':p>=90?'최고야, 정원이 반짝반짝!':p>=70?'잘했어, 쑥쑥 자라는 중':'괜찮아, 틀린 단어는 내일 또 만나'}</h1>
  <div class="stats" style="width:100%;max-width:640px;text-align:left"><div class="stat"><div class="n">${p}%</div><div class="l">첫 시도 정답률</div></div><div class="stat"><div class="n">${newDone}</div><div class="l">오늘 심은 단어</div></div><div class="stat"><div class="n">+${S.xp-sess.xp0}</div><div class="l">받은 별</div></div><div class="stat"><div class="n">${S.streak.n}일</div><div class="l">연속 학습</div></div></div>
- <button class="pri big" id="home">정원으로</button></section>`;
+ <div class="actions" style="justify-content:center;flex-wrap:wrap">${!quit&&rest.length?`<button class="ghost big" id="more">다음 단어 더 하기 (${Math.min(EXTRA_N,rest.length)}개)</button>`:''}<button class="pri big" id="home">정원으로</button></div>${!quit&&rest.length?'<p class="small muted" style="margin:0">아직 심을 씨앗이 남아 있어요. 오늘 더 해도 되고, 내일 해도 돼요.</p>':''}</section>`;
+ $('#more')&&($('#more').onclick=()=>startStudy('more'));
  $('#home').onclick=()=>{location.replace('#home');route()};sess=null;
 }
 
