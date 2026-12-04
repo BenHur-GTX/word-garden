@@ -777,19 +777,20 @@ window.__app={get Q(){return Q},get qi(){return qi},set qi(v){qi=v},get sess(){r
 (async function(){
  const wait=ms=>new Promise(r=>setTimeout(r,ms));
  for(let i=0;i<60&&!window.__app;i++)await wait(100);
- await wait(400);
+ if(!window.__app){document.title='STORY TEST NOAPP';return}
+ await wait(600);
  try{
-  const q=new URLSearchParams(location.search);
-  const wl=(q.get('words')||'').split(',').filter(Boolean);
-  if(wl.length&&window.__app){}
   window.__app.startStudy();
+  await wait(600);
   const ss=window.__app.sess;
+  if(!ss){document.title='STORY TEST NOSESS';return}
   ss.tot=12;ss.ok=10;
   window.__app.qi=window.__app.Q.length;
+  location.hash='#study';
+  await wait(200);
   window.__app.finish(false);
   document.title='STORY TEST READY';
- }catch(e){document.title='STORY TEST ERROR';console.error(e);window.__err=String(e)}
+ }catch(e){document.title='STORY TEST ERROR';window.__err=String(e);console.error(e)}
 })();
 </script>
 </body>
-</html>
