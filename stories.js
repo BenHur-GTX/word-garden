@@ -452,5 +452,23 @@ window.STORY_BEATS=[
 ["wing",6,"A moth's {wing} rested against the lamp.","나방의 {날개}가 램프에 닿아 있었어."],
 ["winter",6,"In {winter}, the stars look clearer at night.","{겨울}밤에는 별이 더 또렷하게 보여."],
 ["wow",6,"Jia shouted, '{Wow}, a shooting star!'","지아가 '{와}, 별똥별이다!' 하고 소리쳤어."],
+/* 2026-12-15 Unit 3 GS2/3 시험 단어 17개 (opposed + Spelling 16) */
+["corner",1,"Jia's umbrella stood in the {corner} by the door.","지아의 우산은 문 옆 {구석}에 서 있었어."],
+["curtain",1,"Mom pulled the {curtain} open to wake Jia with sunlight.","엄마는 햇빛으로 지아를 깨우려고 {커튼}을 활짝 열었어."],
+["already",1,"By seven o'clock, Jia had {already} finished her breakfast.","일곱 시가 되기 전에 지아는 {이미} 아침을 다 먹었어."],
+["instead",1,"The shop was closed, so they went to the park {instead}.","가게가 닫혀서 {대신} 공원에 갔어."],
+["surely",1,"{Surely} the bus will come soon, Jia thought.","지아는 버스가 {틀림없이} 곧 올 거라고 생각했어."],
+["interest",2,"Jia read about black holes with growing {interest}.","지아는 점점 {흥미}가 커지며 블랙홀에 대해 읽었어."],
+["opposed",2,"Jia was {opposed} to wasting paper, so she used both sides.","지아는 종이를 낭비하는 것에 {반대}해서 양면을 다 썼어."],
+["whether",2,"Jia could not decide {whether} to walk or take the bus.","지아는 걸을지 버스를 탈지 {어느 쪽인지} 정하지 못했어."],
+["plural",2,"The teacher asked for the {plural} of the word mouse.","선생님은 mouse라는 단어의 {복수형}을 물으셨어."],
+["mercy",3,"The baker showed {mercy} and gave the hungry cat a bun.","제빵사는 {자비}를 베풀어 배고픈 고양이에게 빵을 주었어."],
+["sword",3,"A rusty {sword} from long ago hung in the museum window.","오래된 녹슨 {검}이 박물관 창에 걸려 있었어."],
+["afford",3,"Jia wanted the big kite, but she could not {afford} it.","지아는 큰 연을 갖고 싶었지만 {살 돈이 없었어}."],
+["purchase",3,"Dad went to the shop to {purchase} a new lamp.","아빠는 새 램프를 {사러} 가게에 갔어."],
+["storm",5,"The {storm} shook the windows and rattled the roof.","{폭풍}이 창문을 흔들고 지붕을 덜컥거리게 했어."],
+["ornament",6,"Jia hung a red {ornament} on the lowest branch.","지아는 가장 낮은 가지에 빨간 {장식}을 달았어."],
+["everything",6,"By nine, {everything} in the house was quiet.","아홉 시가 되자 집 안의 {모든 것}이 조용해졌어."],
+["decade",6,"Grandpa has lived in this town for a {decade}.","할아버지는 이 마을에서 {10년}째 살고 계셔."],
 ];
 window.STORY_OPENERS={"1": ["Jia's Saturday began early, before the town was fully awake.", "지아의 토요일은 마을이 완전히 깨어나기 전에 일찍 시작됐어."], "2": ["At school, the morning was full of lessons, friends, and noise.", "학교에서는 수업과 친구들, 떠드는 소리로 아침이 가득했어."], "3": ["After the last bell, the town market was busy and bright.", "마지막 종이 울린 뒤, 마을 시장은 붐비고 환했어."], "4": ["Later, Jia walked up the hill to the old workshop.", "그 뒤 지아는 언덕 위 오래된 작업장으로 걸어갔어."], "5": ["By the afternoon, the wind from the sea had grown strong.", "오후가 되자 바다에서 부는 바람이 거세졌어."], "6": ["When the sun went down, the house grew quiet and warm.", "해가 지자 집은 조용하고 따뜻해졌어."], "7": ["There was one more little thing to see today.", "오늘은 하나 더 볼 것이 있었어."]};
